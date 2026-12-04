@@ -1,0 +1,643 @@
+{
+  "dataset_version": "1.0.0",
+  "built_on": "2026-12-04",
+  "status": "pending_human_review",
+  "inputs": {
+    "plan": "PLAN.md",
+    "plan_sha256": "fbf5bcf382ac959f94ebe001832f2aa797b596af9b1552c20449e22385a2900c",
+    "shared_conversation": "https://chatgpt.com/s/t_6b12838c6e808191b7ec8c979980d713",
+    "pdf_directory": "original-docs",
+    "corpus_sha256": "3dbbfc98cdc8abd7ebd24a01e47511ee3b43732ff0dfcd30050a30f886cb79bf",
+    "pdf_count": 45,
+    "pdf_pages": 790,
+    "scanned_pdf_count": 8,
+    "ocr_pages": 75,
+    "corpus_document_groups": 38
+  },
+  "counts": {
+    "candidates": 120,
+    "selected": 80,
+    "answerable": 68,
+    "candidate_status": {
+      "selected": 80,
+      "reserve": 36,
+      "rejected_dimension_fit": 4
+    },
+    "candidate_dimensions": {
+      "single_hop": 48,
+      "multi_hop": 24,
+      "exact_code": 18,
+      "table_figure": 12,
+      "out_of_scope": 18
+    },
+    "selected_dimensions": {
+      "single_hop": 32,
+      "multi_hop": 16,
+      "exact_code": 12,
+      "table_figure": 8,
+      "out_of_scope": 12
+    },
+    "splits": {
+      "dev": {
+        "size": 20,
+        "dimensions": {
+          "single_hop": 8,
+          "multi_hop": 4,
+          "exact_code": 3,
+          "table_figure": 2,
+          "out_of_scope": 3
+        }
+      },
+      "test": {
+        "size": 60,
+        "dimensions": {
+          "single_hop": 24,
+          "multi_hop": 12,
+          "exact_code": 9,
+          "table_figure": 6,
+          "out_of_scope": 9
+        }
+      }
+    },
+    "selected_difficulty": {
+      "easy": 30,
+      "medium": 28,
+      "hard": 22
+    },
+    "refusal_subtypes": {
+      "unknown_model": 3,
+      "undocumented_feature": 3,
+      "undocumented_parameter": 3,
+      "undocumented_service": 3
+    },
+    "selected_evidence_by_verification": {
+      "pdf_text": 65,
+      "ocr": 11,
+      "page_image": 15
+    },
+    "question_type_table_figure": {
+      "table": 6,
+      "figure": 2
+    }
+  },
+  "coverage": {
+    "pdfs_with_positive_evidence": 45,
+    "scanned_pdfs_with_positive_evidence": 8,
+    "same_content_groups": [
+      [
+        "华为擎云 G540 用户指南-(YTFZ,Windows11_03,zh-cn).pdf",
+        "华为擎云 S520 Gen2 用户指南-(YTGZ,Windows11_03,zh-cn).pdf",
+        "华为擎云 S540 用户指南-(YTFZ,Windows11_03,zh-cn).pdf"
+      ],
+      [
+        "华为擎云 L540 用户指南-(KLVV,UOS&KOS_01,zh-cn).pdf",
+        "华为擎云L420 用户手册-(KelvinV,01,zh-cn).pdf"
+      ],
+      [
+        "华为擎云 W515y 用户指南-(PGUY,KOS&UOS_01,zh-cn).pdf",
+        "华为擎云 W585y 用户指南-(PGUY,KOS&UOS_01,zh-cn).pdf"
+      ],
+      [
+        "华为擎云B530 用户指南-(PUCZ,Windows11_03,zh-cn).pdf",
+        "华为擎云B730 用户指南-(PUCZ,Windows11_03,zh-cn).pdf"
+      ],
+      [
+        "华为擎云W515X 用户指南-(PGUX,KOS&UOS_02,zh-cn).pdf",
+        "华为擎云W585X 用户指南-(PGUX,KOS&UOS_02,zh-cn).pdf"
+      ],
+      [
+        "华为显示器 B3-241H 用户指南-(SSN-24BZ,VGA,04,zh-cn).pdf",
+        "华为显示器 B3-242H 用户指南-(SSN-24BZ,VGA,04,zh-cn).pdf"
+      ]
+    ],
+    "files": [
+      {
+        "document_id": "83b318be-c28e-554f-9e02-170eb039dbec",
+        "file_name": "Aolynk CB304n Cable网桥 用户手册-5W100-整本手册.pdf",
+        "file_sha256": "aa246f20a8b2a059b9e2c67410d0eccc2d86f3c643cc71a7b3eff6d7acff1523",
+        "page_count": 34,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q001",
+          "q033"
+        ]
+      },
+      {
+        "document_id": "b2ebb836-9394-5154-901e-744c7ec8c5b5",
+        "file_name": "H3C LA2608室内无线网关 用户手册-6W100-整本手册.pdf",
+        "file_sha256": "72983cc9b60f7f165bf89d3f6cbe39d56c4db148fd4b894c70c37378f8be5c8e",
+        "page_count": 6,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q002",
+          "q034",
+          "q068"
+        ]
+      },
+      {
+        "document_id": "752794b3-65e3-5f9f-8907-7b6ca6662821",
+        "file_name": "HUAWEI MateBook B5-440 用户指南-(KLVFZ,Windows11_02,zh-cn).pdf",
+        "file_sha256": "d6a9a6c0e6053bd1659f915fca5d1c20796fa3808caffa8d0b134a510ec68ad8",
+        "page_count": 25,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q003",
+          "q036"
+        ]
+      },
+      {
+        "document_id": "c5635259-a8e8-504e-bf5b-c79a26077db3",
+        "file_name": "HUAWEI MateBook B7-420 用户指南-(MRGFZ,Windows11_02,zh-cn).pdf",
+        "file_sha256": "60121a0bfb2e03d04bd165130feb2b9f0ba7f3fcd622e734c74a3c149317a826",
+        "page_count": 24,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q004",
+          "q037"
+        ]
+      },
+      {
+        "document_id": "0f9103ad-a6fe-50cc-9622-ae91ddcb5340",
+        "file_name": "HUAWEI MateStation B515 用户手册-(PanguL,Windows11_02,zh-cn).pdf",
+        "file_sha256": "a578d2f9df60844fee58abd321c3aa43cf7021e32e34379a66a9c662e5235755",
+        "page_count": 12,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q049"
+        ]
+      },
+      {
+        "document_id": "14ae5460-8dd0-50f0-aa7a-8490d898b2fa",
+        "file_name": "HUAWEI MateStation S 12代酷睿版 用户指南-(PUC,Windows11_02,zh-cn).pdf",
+        "file_sha256": "b4515c17bd930f82f5ee286169eeb7203fc4228cbf5c0dd02a2ecdb27b93ad4d",
+        "page_count": 12,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q005",
+          "q038"
+        ]
+      },
+      {
+        "document_id": "bff0d2fb-b548-5a5e-b8c2-a3690979880b",
+        "file_name": "HUAWEI Matestation B520 用户手册-(PanguBZ,Windows11_02,zh-cn).pdf",
+        "file_sha256": "9431d66c09a1700b7a9c29775d0bb18c8259aeb30f37c40c30f7bccccb4aa825",
+        "page_count": 13,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q006"
+        ]
+      },
+      {
+        "document_id": "349ed2e9-d525-553f-9da0-8d2909cf54df",
+        "file_name": "UT105+ ；UT107+中文说明书.pdf",
+        "file_sha256": "81c678276fff7fa62c466fd61408018868659d5c76bebe9dbde9a50dc13cf684",
+        "page_count": 21,
+        "text_mode": "ocr",
+        "positive_question_ids": [
+          "q007",
+          "q048",
+          "q056",
+          "q063"
+        ]
+      },
+      {
+        "document_id": "f9bd72b2-dc0f-5b30-b331-b1347db781b4",
+        "file_name": "UT120C中文说明书.pdf",
+        "file_sha256": "f9604c08b8a0c55fdf6bc500ceb829057f5cb4c8966c3b41a59aa2e556844e7c",
+        "page_count": 28,
+        "text_mode": "ocr",
+        "positive_question_ids": [
+          "q008",
+          "q046",
+          "q061"
+        ]
+      },
+      {
+        "document_id": "a750c3be-748e-5b7d-9a1c-c7f3126adddd",
+        "file_name": "UT122使用说明书.pdf",
+        "file_sha256": "f384ded3a90c5a40e1a8ab5c658ffaaac0dcd849ac9e9e25c0011339bcd2a411",
+        "page_count": 2,
+        "text_mode": "ocr",
+        "positive_question_ids": [
+          "q009",
+          "q064"
+        ]
+      },
+      {
+        "document_id": "3d22e743-1f9b-5cff-a3ff-4ac31963aa02",
+        "file_name": "UT196 专业万用表说明书.pdf",
+        "file_sha256": "25de6116f670ecf16108bae3abfa3c17e80938915576ee3145510d6dc8717b3c",
+        "page_count": 15,
+        "text_mode": "ocr",
+        "positive_question_ids": [
+          "q010",
+          "q044",
+          "q062"
+        ]
+      },
+      {
+        "document_id": "c5240ddd-01e2-5497-823d-17e244d43fb3",
+        "file_name": "UT33+系列中文说明书.pdf",
+        "file_sha256": "74d0e1b7dccf07813d4a42e81dd37fe7042e671e996bded235d583d43c7ed2be",
+        "page_count": 2,
+        "text_mode": "ocr",
+        "positive_question_ids": [
+          "q011",
+          "q057"
+        ]
+      },
+      {
+        "document_id": "aa6bfd8f-9e20-5739-a769-bccd23ad1386",
+        "file_name": "UT39E+中文说明书.pdf",
+        "file_sha256": "872c9a6703adf9abfd745521ecf09e9b5268e0fa4ed744f37f99e28060b8f71d",
+        "page_count": 3,
+        "text_mode": "ocr",
+        "positive_question_ids": [
+          "q012"
+        ]
+      },
+      {
+        "document_id": "b079b55c-3644-52b3-bac0-16decb077614",
+        "file_name": "UT56中文说明书.pdf",
+        "file_sha256": "9fbd39ff8836e81ec34b62099bdecb3591bc0a69d6ae02f8854a66f8cb1e341a",
+        "page_count": 2,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q013"
+        ]
+      },
+      {
+        "document_id": "58b415b5-c575-5710-8c9c-3e0e595b8717",
+        "file_name": "UT58E中文说明书.pdf",
+        "file_sha256": "dffa9b3537c13d660bb8cf946f2e065cd5e1ce89f880c3faaaa1583b6d38f3b1",
+        "page_count": 3,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q014",
+          "q058"
+        ]
+      },
+      {
+        "document_id": "586a9d43-5545-59e2-b053-87789ed2a272",
+        "file_name": "UT71ABCDE-cn-sms.pdf",
+        "file_sha256": "24014e5b61d84b52318ba5e09f78f4f892672256d46d5132a03e9b9477a89369",
+        "page_count": 47,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q015",
+          "q045"
+        ]
+      },
+      {
+        "document_id": "e895e6de-bd02-5bb6-a805-6967c5098a75",
+        "file_name": "UT89XE 说明书.pdf",
+        "file_sha256": "3f91de11d14d971f87b2d9f18929cea73e01638f03763c0d9e721b3c7f903a06",
+        "page_count": 2,
+        "text_mode": "ocr",
+        "positive_question_ids": [
+          "q059"
+        ]
+      },
+      {
+        "document_id": "d7a6ff08-daba-5536-988b-3bab3ae718e7",
+        "file_name": "UT89XE英文说明书.pdf",
+        "file_sha256": "58146d01d214a4b720e97969e2d662ecfa4f13c0dd5a7457101b77318195c528",
+        "page_count": 2,
+        "text_mode": "ocr",
+        "positive_question_ids": [
+          "q016"
+        ]
+      },
+      {
+        "document_id": "5691ad7b-59d9-5ba4-a353-5c4f6ffff43e",
+        "file_name": "hak180产品安全手册.pdf",
+        "file_sha256": "dff3aaa8133427992d0e0693391287f936a81b4b3806bc1ebc3b047609026765",
+        "page_count": 1,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q017"
+        ]
+      },
+      {
+        "document_id": "b6a3cad9-fc67-56e5-81e1-0e09cc42b741",
+        "file_name": "hak180使用说明书.pdf",
+        "file_sha256": "5f75797d1ce6e14746de41c8acd562eec3210a2a0f7ae079177561f2a8e48538",
+        "page_count": 60,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q018",
+          "q042",
+          "q043",
+          "q060",
+          "q067"
+        ]
+      },
+      {
+        "document_id": "dda777da-8ba9-502b-a292-6d958267bbb0",
+        "file_name": "万用表的使用.pdf",
+        "file_sha256": "8a3147e8ae0d539294fcb4bce92c06f10eb31bae19737c1cce266d657d2060cb",
+        "page_count": 6,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q019",
+          "q048",
+          "q065"
+        ]
+      },
+      {
+        "document_id": "589545ee-e028-5fb2-b23e-4a839af6d834",
+        "file_name": "华为擎云 G540 用户指南-(YTFZ,Windows11_03,zh-cn).pdf",
+        "file_sha256": "977b5522d45fb1d3dfe8ac330c37841ad2751ffdfcbdaa64847ca753e78eff83",
+        "page_count": 24,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q020",
+          "q050"
+        ]
+      },
+      {
+        "document_id": "bf831918-f17f-55ca-bf5f-02dc5f11aef5",
+        "file_name": "华为擎云 G740 用户指南-(KLVG-16Z,Windows11_02,zh-cn).pdf",
+        "file_sha256": "596827d04af158f56d7304db2ea5fd7162ecf1e3fa6ecd574eec62bd644f808f",
+        "page_count": 24,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q050"
+        ]
+      },
+      {
+        "document_id": "c860668b-6bb3-56f4-ae8b-b11ced0c0280",
+        "file_name": "华为擎云 L420x 用户指南-(华为擎云 L420x-Axxx,UOS&KOS_01,zh-cn).pdf",
+        "file_sha256": "a8b22e32c349598723ebec4b3e016dd8a115c996729af309f724a526828fc3c1",
+        "page_count": 22,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q021"
+        ]
+      },
+      {
+        "document_id": "1b63eff6-1c93-5bdd-be04-f620d08809c1",
+        "file_name": "华为擎云 L540 用户指南-(KLVV,UOS&KOS_01,zh-cn).pdf",
+        "file_sha256": "92291155a5e07270a16ac97f24d73e7825f2b1ef03852fcd0a134b7bf95fe489",
+        "page_count": 20,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q040"
+        ]
+      },
+      {
+        "document_id": "5210eae3-aa0f-5b89-9450-d17b5774cf3d",
+        "file_name": "华为擎云 L540x 用户指南-(华为擎云 L540x-Axxx,UOS_01,zh-cn).pdf",
+        "file_sha256": "1c108132e5722dc96144cf5cbc8d7a699eff9cb1956ee0feaf15093cba148598",
+        "page_count": 22,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q022"
+        ]
+      },
+      {
+        "document_id": "23fdc172-9403-5223-957f-bcabc3b401bb",
+        "file_name": "华为擎云 M272Q 用户指南-(XSN-27QBZ,02,zh-cn).pdf",
+        "file_sha256": "9a7a33af44542b784a625b001f4fd0b80134df8992bfa5b17fe4a1a970312f40",
+        "page_count": 19,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q041"
+        ]
+      },
+      {
+        "document_id": "589545ee-e028-5fb2-b23e-4a839af6d834",
+        "file_name": "华为擎云 S520 Gen2 用户指南-(YTGZ,Windows11_03,zh-cn).pdf",
+        "file_sha256": "977b5522d45fb1d3dfe8ac330c37841ad2751ffdfcbdaa64847ca753e78eff83",
+        "page_count": 24,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q023"
+        ]
+      },
+      {
+        "document_id": "589545ee-e028-5fb2-b23e-4a839af6d834",
+        "file_name": "华为擎云 S540 用户指南-(YTFZ,Windows11_03,zh-cn).pdf",
+        "file_sha256": "977b5522d45fb1d3dfe8ac330c37841ad2751ffdfcbdaa64847ca753e78eff83",
+        "page_count": 24,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q051"
+        ]
+      },
+      {
+        "document_id": "febee0b8-0500-53e7-8f70-d53c51a38ed4",
+        "file_name": "华为擎云 W515y 用户指南-(PGUY,KOS&UOS_01,zh-cn).pdf",
+        "file_sha256": "1af924abf91fa84701dcad3a2119fe7ef8766f74d5e3d7027465f33e45adbd94",
+        "page_count": 19,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q024"
+        ]
+      },
+      {
+        "document_id": "13a010fa-364f-5ad9-8e30-aa0ed683fae0",
+        "file_name": "华为擎云 W525 用户指南-(PGUW-WBX0,KOS&UOS_02,zh-cn).pdf",
+        "file_sha256": "032a1bb1c759d2b752a6f304ec7ddd4a5a9b178ffdea964b0523ef37aea299f9",
+        "page_count": 20,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q053"
+        ]
+      },
+      {
+        "document_id": "febee0b8-0500-53e7-8f70-d53c51a38ed4",
+        "file_name": "华为擎云 W585y 用户指南-(PGUY,KOS&UOS_01,zh-cn).pdf",
+        "file_sha256": "1af924abf91fa84701dcad3a2119fe7ef8766f74d5e3d7027465f33e45adbd94",
+        "page_count": 19,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q025"
+        ]
+      },
+      {
+        "document_id": "9f04ad40-b427-557c-a671-592024f8509d",
+        "file_name": "华为擎云B530 用户指南-(PUCZ,Windows11_03,zh-cn).pdf",
+        "file_sha256": "dc36067f4c14aa004bd251b6aa8f7205b25c12cd1b6beb75319ec31cb0f37da0",
+        "page_count": 13,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q030"
+        ]
+      },
+      {
+        "document_id": "9f04ad40-b427-557c-a671-592024f8509d",
+        "file_name": "华为擎云B730 用户指南-(PUCZ,Windows11_03,zh-cn).pdf",
+        "file_sha256": "dc36067f4c14aa004bd251b6aa8f7205b25c12cd1b6beb75319ec31cb0f37da0",
+        "page_count": 13,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q054"
+        ]
+      },
+      {
+        "document_id": "143d652f-48da-50b4-b29e-4003fcf57eba",
+        "file_name": "华为擎云L410 用户手册-(KelvinU,01,zh-cn).pdf",
+        "file_sha256": "4d5ba96f9cb7c34dc9d3a1fc087aebdda0d9366d4595a79c69416393c67e0d08",
+        "page_count": 21,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q052"
+        ]
+      },
+      {
+        "document_id": "1b63eff6-1c93-5bdd-be04-f620d08809c1",
+        "file_name": "华为擎云L420 用户手册-(KelvinV,01,zh-cn).pdf",
+        "file_sha256": "92291155a5e07270a16ac97f24d73e7825f2b1ef03852fcd0a134b7bf95fe489",
+        "page_count": 20,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q026"
+        ]
+      },
+      {
+        "document_id": "1d833598-4a89-5f84-a124-fee2f9731b1f",
+        "file_name": "华为擎云W515 用户指南-(PanguV,KOS_05,zh-cn).pdf",
+        "file_sha256": "04d2fd2873b436df8ae81c2831babaa707ec0ac6942320d1e86fe2ec9af2e88f",
+        "page_count": 19,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q027"
+        ]
+      },
+      {
+        "document_id": "0e558b28-796d-5940-9034-757ed5524046",
+        "file_name": "华为擎云W515X 用户指南-(PGUX,KOS&UOS_02,zh-cn).pdf",
+        "file_sha256": "9974798606e97e1d0dbac5269389c51a2e2e34fe9de4f9e37f319cb94c6a88aa",
+        "page_count": 19,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q028"
+        ]
+      },
+      {
+        "document_id": "acd9210f-a3f3-525f-97ea-d8d52fae89ce",
+        "file_name": "华为擎云W585 用户指南-(PGUV,KOS&UOS_01,zh-cn).pdf",
+        "file_sha256": "7e4978cb08ddd400b794300eaefbc74388730ea34e806496397dc6c3abc0eba2",
+        "page_count": 19,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q039"
+        ]
+      },
+      {
+        "document_id": "0e558b28-796d-5940-9034-757ed5524046",
+        "file_name": "华为擎云W585X 用户指南-(PGUX,KOS&UOS_02,zh-cn).pdf",
+        "file_sha256": "9974798606e97e1d0dbac5269389c51a2e2e34fe9de4f9e37f319cb94c6a88aa",
+        "page_count": 19,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q029"
+        ]
+      },
+      {
+        "document_id": "d2bf7207-a537-5c04-8518-28ba1679bb22",
+        "file_name": "华为显示器 B3-211H 用户指南-(NSN-21BZ,02,zh-cn).pdf",
+        "file_sha256": "8b8500aec3d688c6035ef4a88b49dfbcdf619f56f1c22a070fb4ddba178f7d98",
+        "page_count": 17,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q039"
+        ]
+      },
+      {
+        "document_id": "c9acc300-193e-5af9-9543-15673894dabc",
+        "file_name": "华为显示器 B3-241H 用户指南-(SSN-24BZ,VGA,04,zh-cn).pdf",
+        "file_sha256": "1fc0a37ccc8df92abab480937f4798649068c0d63fee8a5a7254acb8429e4ec9",
+        "page_count": 21,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q031"
+        ]
+      },
+      {
+        "document_id": "c9acc300-193e-5af9-9543-15673894dabc",
+        "file_name": "华为显示器 B3-242H 用户指南-(SSN-24BZ,VGA,04,zh-cn).pdf",
+        "file_sha256": "1fc0a37ccc8df92abab480937f4798649068c0d63fee8a5a7254acb8429e4ec9",
+        "page_count": 21,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q032"
+        ]
+      },
+      {
+        "document_id": "2b26264a-4d2c-58b8-a69b-f82192db8fa6",
+        "file_name": "华为显示器 B3-243H 用户指南-(SSNB-24BZ,01,zh-cn).pdf",
+        "file_sha256": "03b729450efefbf4a5398dd4c4ba2a1e610af51dc0bd40297af562ad6c48afef",
+        "page_count": 18,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q038",
+          "q055",
+          "q066"
+        ]
+      },
+      {
+        "document_id": "3863c07a-c380-5118-bfda-4fbb20e29740",
+        "file_name": "迅饶网关与小米产品通讯配置说明.pdf",
+        "file_sha256": "9eda0af991762156befd5b6ac651730835c7b8732b0c48d8761574406298ebb9",
+        "page_count": 13,
+        "text_mode": "pdf_text",
+        "positive_question_ids": [
+          "q035",
+          "q047"
+        ]
+      }
+    ]
+  },
+  "validation": {
+    "unique_questions_in_candidate_pool": 120,
+    "exact_duplicate_questions": 0,
+    "highest_cross_split_text_similarity": [
+      {
+        "score": 0.5641,
+        "ids": [
+          "q061",
+          "q062"
+        ]
+      },
+      {
+        "score": 0.5,
+        "ids": [
+          "q008",
+          "q070"
+        ]
+      },
+      {
+        "score": 0.4615,
+        "ids": [
+          "q011",
+          "q012"
+        ]
+      },
+      {
+        "score": 0.4375,
+        "ids": [
+          "q017",
+          "q043"
+        ]
+      },
+      {
+        "score": 0.4091,
+        "ids": [
+          "q062",
+          "q064"
+        ]
+      }
+    ],
+    "source_page_numbers": "physical_pdf_pages_one_based",
+    "page_provenance": "PDF text anchors, local Vision OCR anchors and visual confirmation for table cells, figures and ambiguous OCR",
+    "semantic_duplicates": "manually inspected by Codex and assigned the same split when substantially overlapping",
+    "refusal_scope": "keyword search over all extracted and OCR pages plus focused source checks",
+    "reviewed_by_human": false,
+    "baseline_retrieval_pooling_run": false,
+    "ragas_run": false,
+    "chunk_ids_mapped": 0,
+    "selected_chunk_mapping_pending": 68
+  }
+}

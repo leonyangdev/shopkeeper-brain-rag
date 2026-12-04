@@ -1,0 +1,206 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "▶ 一键启动全栈（开发）",
+      "dependsOn": ["基础设施: 启动", "后端: 启动 API 服务", "前端: 启动开发服务器"],
+      "dependsOrder": "parallel",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "■ 停止全部服务",
+      "dependsOn": ["基础设施: 停止", "前端: 停止"],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+
+    {
+      "label": "基础设施: 启动",
+      "type": "shell",
+      "command": "docker compose -f docker-compose.infra.yml up -d",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "group": "infra", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "基础设施: 停止",
+      "type": "shell",
+      "command": "docker compose -f docker-compose.infra.yml down",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "group": "infra", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "基础设施: 查看日志",
+      "type": "shell",
+      "command": "docker compose -f docker-compose.infra.yml logs -f --tail=100",
+      "options": { "cwd": "${workspaceFolder}" },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "group": "infra", "reveal": "always", "panel": "dedicated" }
+    },
+
+    {
+      "label": "后端: 启动 API 服务",
+      "type": "shell",
+      "command": "uv run uvicorn shopkeeper_brain.api.app:app --reload --host 0.0.0.0 --port 8000",
+      "options": { "cwd": "${workspaceFolder}" },
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": [{ "regexp": ".", "file": 1, "location": 2, "message": 3 }],
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "Started server process",
+          "endsPattern": "Application startup complete"
+        }
+      },
+      "presentation": { "group": "app", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "后端: 打开 Swagger 文档",
+      "type": "shell",
+      "command": "open http://localhost:8000/docs",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+
+    {
+      "label": "前端: 启动开发服务器",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": [{ "regexp": ".", "file": 1, "location": 2, "message": 3 }],
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "Starting|next dev",
+          "endsPattern": "Ready|Local:"
+        }
+      },
+      "presentation": { "group": "app", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "前端: 停止",
+      "type": "shell",
+      "command": "pkill -f 'next dev' || true",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+
+    {
+      "label": "文档: 启动 VitePress",
+      "type": "shell",
+      "command": "npm run docs:dev",
+      "options": { "cwd": "${workspaceFolder}/docs" },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "group": "docs", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "文档: 构建站点",
+      "type": "shell",
+      "command": "npm run docs:build",
+      "options": { "cwd": "${workspaceFolder}/docs" },
+      "problemMatcher": [],
+      "presentation": { "group": "docs", "reveal": "always", "panel": "dedicated" }
+    },
+
+    {
+      "label": "数据: 建库",
+      "type": "shell",
+      "command": "uv run python scripts/ingest.py data/raw",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "group": "data", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "数据: 命令行问答",
+      "type": "shell",
+      "command": "uv run python scripts/query.py",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "group": "data", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "评测: 检索指标（零 LLM 成本）",
+      "type": "shell",
+      "command": "uv run python scripts/eval_retrieval.py",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "group": "eval", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "评测: RAGAS 全指标",
+      "type": "shell",
+      "command": "uv run python scripts/evaluate.py",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "group": "eval", "reveal": "always", "panel": "dedicated" }
+    },
+
+    {
+      "label": "质量: 运行测试",
+      "type": "shell",
+      "command": "uv run pytest -q",
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "group": "quality", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "质量: Lint 检查",
+      "type": "shell",
+      "command": "uv run ruff check src tests scripts",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "group": "quality", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "质量: 代码格式化",
+      "type": "shell",
+      "command": "uv run ruff format src tests scripts",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "group": "quality", "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "质量: 前端类型检查",
+      "type": "shell",
+      "command": "npm run typecheck",
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "problemMatcher": ["$tsc"],
+      "presentation": { "group": "quality", "reveal": "always", "panel": "dedicated" }
+    },
+
+    {
+      "label": "环境: 安装后端依赖",
+      "type": "shell",
+      "command": "uv sync",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "环境: 安装前端依赖",
+      "type": "shell",
+      "command": "npm install",
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "problemMatcher": []
+    },
+    {
+      "label": "环境: 安装文档依赖",
+      "type": "shell",
+      "command": "npm install",
+      "options": { "cwd": "${workspaceFolder}/docs" },
+      "problemMatcher": []
+    },
+    {
+      "label": "环境: 检查本地模型",
+      "type": "shell",
+      "command": "uv run python scripts/check_models.py",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    }
+  ]
+}
