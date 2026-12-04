@@ -1,0 +1,79 @@
+name: Deploy docs to GitHub Pages
+
+# 只在文档或本工作流变化时触发，避免每次改后端代码都重新发布文档。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs-pages.yml"
+  workflow_dispatch:
+
+# GitHub Pages 的官方部署方式：
+# - contents: read 用于 checkout
+# - pages: write 用于发布制品
+# - id-token: write 用于 deploy-pages 的 OIDC 认证
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一时间只允许一个发布任务，避免旧构建覆盖新构建。
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # VitePress 的 lastUpdated 依赖 git 历史；浅克隆只能看到最后一次提交，
+          # 所有页面的更新时间会变成同一天。
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: docs/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build docs
+        # 项目站点地址是 /<repo>/，必须注入 base；写死仓库名会让 fork 或改名后
+        # 资源路径失效。
+        env:
+          DOCS_BASE: /${{ github.event.repository.name }}/
+        run: pnpm docs:build
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/.vitepress/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

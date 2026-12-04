@@ -8,11 +8,15 @@ import { defineConfig } from 'vitepress'
  *   想改代码看源码阅读。按目录分组会让读者自己去猜该看哪个。
  * - 不用 VitePress 的本地搜索插件之外的依赖：本地搜索基于构建产物索引，
  *   无需额外服务，对个人项目的部署成本最低。
+ * - `base` 由 CI 注入：GitHub Pages 项目站点部署在
+ *   `https://<user>.github.io/<repo>/`，资源与路由必须带仓库名前缀；
+ *   本地开发与 Docker 容器仍用根路径，避免本地链接全部 404。
  */
 export default defineConfig({
   lang: 'zh-CN',
   title: '掌柜智库',
   description: '面向企业 IT 设备说明书的 RAG 知识库',
+  base: process.env.DOCS_BASE ?? '/',
   cleanUrls: true,
   lastUpdated: true,
 

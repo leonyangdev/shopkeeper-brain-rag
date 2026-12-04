@@ -1,6 +1,8 @@
 # 快速启动
 
-两条路，任选其一：
+在线文档：<https://leonyangdev.github.io/shopkeeper-brain-rag/>
+
+本地开发有两条路，任选其一：
 
 - **一键启动** —— 日常开发用，一条命令拉起全部服务
 - **手动逐项启动** —— 只想跑某一环、或某一步报错需要单独排查时用
@@ -142,6 +144,21 @@ make docs-dev                                          # 前台运行，Ctrl+C �
 ```
 
 容器与本地两种方式都占 5173，忘记停容器会报 `EADDRINUSE`。
+
+## 发布到 GitHub Pages
+
+文档站由 `.github/workflows/docs-pages.yml` 自动发布：推送到 `main` 且改动
+`docs/**` 或工作流文件时触发，也可以到 Actions 页面手动运行。
+
+首次启用需要在仓库 **Settings → Pages → Build and deployment** 把 Source
+设为 **GitHub Actions**。之后每次发布完成，地址是：
+
+```text
+https://<用户名>.github.io/<仓库名>/
+```
+
+工作流通过 `DOCS_BASE` 注入仓库名前缀，不要把它写死进配置 —— 仓库改名或
+fork 后，写死的前缀会让所有资源 404。
 
 ## 端口占用
 
