@@ -18,6 +18,11 @@ import re
 # 这里保留正则是为了让「去掉哪些字符」显式可查。
 _WHITESPACE_PATTERN = re.compile(r"\s+", flags=re.UNICODE)
 
+# token 估算：一个汉字算一个 token，连续的英文/数字串算一个 token。
+# 这是为元数据统计与成本预估服务的粗估，不用于模型输入截断 ——
+# 模型侧必须用真正的 tokenizer，粗估会把「G540」和「内」都算成一个 token。
+_TOKEN_PATTERN = re.compile(r"[\u4e00-\u9fff]|[A-Za-z0-9_]+")
+
 
 def strip_all_whitespace(text: str) -> str:
     """去掉文本中的全部空白字符。
@@ -68,3 +73,18 @@ def truncate(text: str, max_chars: int, suffix: str = "…") -> str:
     if len(text) <= max_chars:
         return text
     return text[:max_chars] + suffix
+
+
+def estimate_token_count(text: str) -> int:
+    """粗略估算文本的 token 数。
+
+    中文按字计、英文按词计。用途仅限于元数据统计与成本预估 ——
+    真实 token 数由模型 tokenizer 决定，两者会存在偏差。
+
+    Args:
+        text: 原始文本。
+
+    Returns:
+        估算的 token 数。
+    """
+    return len(_TOKEN_PATTERN.findall(text))

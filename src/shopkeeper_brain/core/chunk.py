@@ -28,6 +28,10 @@ class ChunkMetadata:
             排序时保持原始顺序，人工核对时方便。
         doc_id: 所属文档，关联 DocumentMetadata。
         chunk_index: 切片在该文档内的序号，从 0 开始。
+        file_name: 切片来源文件名。从文档层冗余到切片层，是因为检索结果
+            必须能直接展示引用来源，而向量库检索只返回 chunk 行；若不带这个
+            字段，每次展示引用都要再查一次文档表，且当前架构并没有文档表。
+            多型号合并的文档取排序后的主文件名，保证展示稳定。
         page_no: 起始物理页码，用于引用溯源。
         heading_path: 标题层级路径，如 `第3章 > 3.2 硬件安装 > 内存`。
         char_count: 字符数。
@@ -41,6 +45,7 @@ class ChunkMetadata:
     chunk_index: int
 
     # ── 结构 ──
+    file_name: str = ""
     page_no: int = 1
     page_range: tuple[int, ...] = ()
     heading_path: str = ""
