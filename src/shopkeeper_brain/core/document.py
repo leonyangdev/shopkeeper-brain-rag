@@ -16,6 +16,7 @@
   若用 content_hash 做去重会把它们误判成同一份文档 —— 因此去重必须用 file_hash。
 """
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -55,6 +56,10 @@ class ParsedDocument:
         pages: 逐页解析结果，保留页级结构以便切片时写入 page_no。
         markdown: 拼接后的全文 Markdown。保留它是因为标题层级切分器需要
             完整的标题结构，按页切碎会丢失跨页标题的上下文。
+        page_offsets: 每页在 `markdown` 中的起始字符偏移，长度等于页数。
+            切分器只能拿到偏移（chunk 在 markdown 中的位置），而引用需要
+            「这一块在第几页」。记录页起点后，用二分查找即可把偏移映射成页码，
+            不必在切片文本里插入会污染检索内容的页分隔符。
         parse_method: 实际使用的解析方式。
         parse_status: 解析质量状态。
         char_count: 全文有效字符数，用于快速判断是否解析失败（接近 0 即异常）。
@@ -65,6 +70,7 @@ class ParsedDocument:
     pages: tuple[ParsedPage, ...]
     markdown: str
     parse_method: ParseMethod
+    page_offsets: tuple[int, ...] = ()
     parse_status: ParseStatus = ParseStatus.SUCCESS
     char_count: int = 0
 
@@ -81,6 +87,26 @@ class ParsedDocument:
         而不是让空文本静默流入切片环节产生无意义 chunk。
         """
         return self.char_count == 0
+
+    def page_no_at(self, offset: int) -> int:
+        """把 Markdown 字符偏移映射为物理页码（从 1 开始）。
+
+        偏移可能落在两页之间：若某页为空，其起始偏移与下一页相同，
+        二分查找会得到后一页。这是期望行为 —— 没有文字的空页不可能
+        成为引用来源。
+
+        Args:
+            offset: 相对 `markdown` 起点的字符偏移。
+
+        Returns:
+            页码。偏移越界时钳制到第一页或最后一页，避免切片尾部换行
+            导致的越界抛错。
+        """
+        if not self.page_offsets:
+            return 1
+        safe_offset = max(0, min(offset, self.page_offsets[-1]))
+        index = bisect_right(self.page_offsets, safe_offset) - 1
+        return index + 1
 
 
 @dataclass(frozen=True)
