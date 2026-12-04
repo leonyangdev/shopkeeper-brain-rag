@@ -12,10 +12,10 @@ help: ## 列出可用命令
 install: ## 安装依赖
 	uv sync
 
-infra-up: ## 启动基础设施（Milvus + etcd + minio + Attu）
+infra-up: ## 启动全部容器（Milvus + etcd + minio + Attu + 文档站）
 	docker compose -f docker-compose.infra.yml up -d
 
-infra-down: ## 停止基础设施
+infra-down: ## 停止全部容器
 	docker compose -f docker-compose.infra.yml down
 
 infra-logs: ## 跟踪基础设施日志
@@ -50,7 +50,7 @@ query: ## 命令行问答（阶段 2 提供）
 eval-retrieval: ## 检索指标评测（阶段 2 提供）
 	uv run python scripts/eval_retrieval.py
 
-docs-dev: ## 启动文档站
+docs-dev: ## 本地启动文档站（需先停掉容器里的 docs）
 	cd docs && pnpm run docs:dev
 
 docs-build: ## 构建文档站

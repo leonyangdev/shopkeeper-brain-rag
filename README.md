@@ -10,11 +10,29 @@
 
 ```bash
 uv sync                                                  # 安装依赖
-cp .env.example .env                                     # 配置
-docker compose -f docker-compose.infra.yml up -d         # 启动 Milvus
+cp .env.example .env                                     # 配置，填 HF_HOME 与 LLM_API_KEY
+
+# 一行启动全部服务：Milvus + etcd + minio + Attu + VitePress 文档站
+docker compose -f docker-compose.infra.yml up -d
+
 uv run python scripts/check_models.py                    # 校验本地模型
 uv run pytest -q                                         # 跑测试
 ```
+
+启动后可直接访问：
+
+| 地址 | 服务 |
+|---|---|
+| <http://localhost:5173> | 文档站（改 markdown 自动刷新） |
+| <http://localhost:8001> | Attu —— Milvus 管理界面 |
+| <http://localhost:9001> | MinIO 控制台 |
+| <http://localhost:19530> | Milvus（gRPC / REST） |
+
+首次启动 Milvus 要初始化元数据，健康检查报红约 90 秒属正常，`docker compose -f docker-compose.infra.yml ps` 等到 `healthy` 即可。
+
+停止：`docker compose -f docker-compose.infra.yml down`（加 `-v` 连数据卷一起删）。
+
+详细步骤、手动逐项启动与端口冲突排查见[快速启动文档](docs/guide/quick-start.md)，或本地跑起来后看 <http://localhost:5173/guide/quick-start>。
 
 ## 文档
 

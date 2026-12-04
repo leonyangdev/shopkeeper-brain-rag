@@ -3,8 +3,8 @@
   "tasks": [
     {
       "label": "▶ 一键启动全栈（开发）",
-      "detail": "阶段 0 拉起基础设施 + 文档站；后端（阶段 4）与前端（阶段 8）完成后加入 dependsOn",
-      "dependsOn": ["基础设施: 启动", "文档: 启动 VitePress"],
+      "detail": "基础设施、Attu 与文档站都在容器里一起起；后端（阶段 4）、前端（阶段 8）完成后加入 dependsOn",
+      "dependsOn": ["基础设施: 启动"],
       "dependsOrder": "parallel",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": []

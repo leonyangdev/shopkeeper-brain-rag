@@ -1,8 +1,13 @@
 # ──────────────────────────────────────────────────────────────
-# 仅基础设施（本地开发用）
+# 本地开发用的容器编排
 #
-# 用途：本地用 `uv run` 跑后端时，只需要 Milvus 及其依赖。
-#       全栈容器化编排在 docker-compose.yml（阶段 8 提供）。
+# 用途：本地用 `uv run` 跑后端时，一条命令起齐所有依赖服务，
+#       外加 Attu 管理界面与 VitePress 文档站。
+#       全栈容器化编排（含后端与前端）在 docker-compose.yml（阶段 8 提供）。
+#
+# 文档站之所以也放进容器：它只依赖 Node，和其余服务没有资源争抢，
+# 一起起可以少记一条命令；本地 `pnpm run docs:dev` 仍然可用，两者
+# 都占 5173，切换时先停另一个。
 #
 # 版本来源：基于 Milvus 官方 standalone 编排改造
 #   https://github.com/milvus-io/milvus/blob/v3.0.7/deployments/docker/standalone/docker-compose.yml
@@ -126,10 +131,34 @@ services:
     networks:
       - infra
 
+  docs:
+    container_name: shopkeeper-brain-docs
+    build:
+      context: ./docs
+      dockerfile: Dockerfile
+    ports:
+      # 与本地 `pnpm run docs:dev` 用同一个端口，避免两种启动方式记两套地址
+      - "5173:5173"
+    volumes:
+      # 源码 bind mount，改 markdown 即时生效
+      - ./docs:/app
+      # 用命名卷挂住 node_modules：宿主机的依赖是 macOS 二进制，
+      # 直接挂进 Linux 容器会让 esbuild 找不到匹配的平台包。
+      # 首次创建时 Docker 会用镜像里的内容填充这个空卷。
+      - docs-node_modules:/app/node_modules
+    environment:
+      # macOS 的 bind mount 不产生 inotify 事件，Vite 收不到文件变化。
+      # 打开轮询才能改完自动刷新；纯本地运行时不需要这一项。
+      CHOKIDAR_USEPOLLING: "true"
+    restart: unless-stopped
+    networks:
+      - infra
+
 volumes:
   etcd-data:
   minio-data:
   milvus-data:
+  docs-node_modules:
 
 networks:
   infra:

@@ -1,0 +1,6 @@
+# 构建上下文只需要三份清单文件，其余全部由 bind mount 提供。
+# 不排除 node_modules 的话，每次构建都要把 macOS 的二进制依赖上传给 Docker。
+node_modules/
+.vitepress/cache/
+.vitepress/dist/
+.DS_Store

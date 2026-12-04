@@ -13,7 +13,12 @@
 
 ```bash
 uv sync                              # 后端依赖（含 uv.lock 锁定的版本）
-cd docs && pnpm install && cd ..     # 文档站依赖
+```
+
+文档站的依赖装在容器里，走一键启动时不需要本地 `pnpm install`。只有想在宿主机直接跑 `pnpm run docs:dev` 时才需要装一次：
+
+```bash
+cd docs && pnpm install && cd ..
 ```
 
 ### 2. 准备配置
@@ -47,16 +52,15 @@ uv run python scripts/check_models.py
 
 各服务的输出分在独立终端面板里，互不干扰。要停止按 `Cmd+Shift+P` → **「■ 停止全部服务」**。
 
-> **当前阶段说明**：阶段 0 还没有 `api/` 与 `frontend/`，一键启动拉起的是**基础设施 + 文档站**。后端在阶段 4、前端在阶段 8 完成后，把它们加进该任务的 `dependsOn` 即可。
+> **当前阶段说明**：阶段 0 还没有 `api/` 与 `frontend/`，一键启动拉起的是**全部容器**（Milvus、etcd、minio、Attu、文档站）。后端在阶段 4、前端在阶段 8 完成后，把它们加进该任务的 `dependsOn` 即可。
 
 ### 命令行
 
 ```bash
-make infra-up    # 启动 Milvus、etcd、minio、Attu
-make docs-dev    # 启动文档站（前台运行，Ctrl+C 停止）
+docker compose -f docker-compose.infra.yml up -d    # 全部服务，含文档站
 ```
 
-`make help` 列出全部可用命令。
+等价于 `make infra-up`。启动后打开 <http://localhost:5173> 就是本站。
 
 ## 方式二：手动逐项启动
 
@@ -102,11 +106,14 @@ cd frontend && npm run dev
 
 ### 终端 4 · 文档站
 
+一键启动已把文档站放进容器，通常不需要这一步。只有在宿主机直接跑、想用热更新调试 `.vitepress/config.mts` 时才需要：
+
 ```bash
-cd docs && pnpm run docs:dev
+docker compose -f docker-compose.infra.yml stop docs   # 先让出 5173 端口
+make docs-dev                                          # 前台运行，Ctrl+C 停止
 ```
 
-默认地址 <http://localhost:5173>。
+容器与本地两种方式都占 5173，忘记停容器会报 `EADDRINUSE`。
 
 ## 端口占用
 
