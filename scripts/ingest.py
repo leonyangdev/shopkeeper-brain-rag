@@ -1,0 +1,153 @@
+"""索引入口。
+
+职责：把语料目录中的 PDF 灌入 Milvus，供后续检索使用。
+
+在分层中的位置：脚本入口，同时充当组合根 —— 能力层的具体实现只在这里
+被装配成一条流水线，流水线本身只认抽象。
+
+用法：
+    uv run python scripts/ingest.py                     # 索引 data/raw
+    uv run python scripts/ingest.py data/raw --recreate # 清库重建
+    uv run python scripts/ingest.py data/raw --dry-run  # 只解析切片，不写库
+    uv run python scripts/ingest.py data/raw --no-ocr   # 跳过扫描件
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+from shopkeeper_brain.chunking.factory import build_chunker
+from shopkeeper_brain.config.settings import get_settings
+from shopkeeper_brain.embedding.factory import get_embedder
+from shopkeeper_brain.knowledge_graph.factory import get_entity_extractor
+from shopkeeper_brain.parsing.factory import build_document_parser
+from shopkeeper_brain.pipeline.indexing import IndexingPipeline, IndexingReport
+from shopkeeper_brain.storage.factory import get_vector_store
+from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
+
+logger = get_logger(__name__)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """解析命令行参数。
+
+    Args:
+        argv: 参数列表，省略时取 `sys.argv[1:]`。
+
+    Returns:
+        解析结果。
+    """
+    parser = argparse.ArgumentParser(description="掌柜智库索引流水线")
+    parser.add_argument(
+        "path",
+        nargs="?",
+        type=Path,
+        default=None,
+        help="PDF 文件或目录，默认取设置中的 RAW_DOCS_DIR",
+    )
+    parser.add_argument(
+        "--recreate",
+        action="store_true",
+        help="删除并重建 collection（会清空全部已有向量）",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="只解析与切片，不加载嵌入模型、不写向量库",
+    )
+    parser.add_argument(
+        "--no-ocr",
+        action="store_true",
+        help="跳过需要 OCR 的扫描件",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="最多处理多少个文件（按文件名排序），用于冒烟测试",
+    )
+    return parser.parse_args(argv)
+
+
+def _log_report(report: IndexingReport) -> None:
+    """输出索引报告。
+
+    Args:
+        report: 索引结果。
+    """
+    for summary in report.documents:
+        logger.info(
+            "文档摘要",
+            doc_id=summary.doc_id,
+            files=list(summary.file_names),
+            models=list(summary.product_models),
+            method=summary.parse_method,
+            status=summary.parse_status,
+            pages=summary.page_count,
+            chars=summary.char_count,
+            chunks=summary.chunk_count,
+            merged=summary.merged_files,
+        )
+    for file_name, reason in report.skipped:
+        logger.warning("已跳过", file=file_name, reason=reason)
+    for file_name, error in report.failed:
+        logger.error("索引失败", file=file_name, error=error)
+
+    logger.info(
+        "索引汇总",
+        documents=len(report.documents),
+        files=report.indexed_files,
+        chunks=report.total_chunks,
+        skipped=len(report.skipped),
+        failed=len(report.failed),
+        dry_run=report.dry_run,
+        seconds=round(report.duration_seconds, 1),
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    """入口。
+
+    Args:
+        argv: 命令行参数。
+
+    Returns:
+        进程退出码。有失败文档时返回 1。
+    """
+    settings = get_settings()
+    configure_logging(settings.log_level, settings.log_json)
+    # 必须在导入模型相关库之前设置离线变量，否则 transformers 会尝试联网。
+    settings.apply_huggingface_env()
+    new_trace_id()
+
+    args = parse_args(argv)
+    target = args.path or settings.raw_docs_dir
+    logger.info(
+        "开始索引",
+        path=str(target),
+        recreate=args.recreate,
+        dry_run=args.dry_run,
+        ocr=not args.no_ocr,
+    )
+
+    pipeline = IndexingPipeline(
+        parser=build_document_parser(settings),
+        chunker=build_chunker(settings),
+        embedder=get_embedder(settings),
+        store=get_vector_store(settings),
+        entity_extractor=get_entity_extractor(settings),
+        tenant_id=settings.default_tenant_id,
+        skip_scanned=args.no_ocr,
+        dry_run=args.dry_run,
+    )
+    report = pipeline.index_path(
+        target,
+        recreate=args.recreate,
+        max_files=args.limit,
+    )
+    _log_report(report)
+    return 1 if report.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
