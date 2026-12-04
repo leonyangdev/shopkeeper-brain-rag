@@ -1074,7 +1074,7 @@ Agentic RAG 会多轮调用 LLM。**只报准确率不报代价是不诚实的**
 
 **任务**
 1. `uv init`，固定 Python 3.12，建立 `src/shopkeeper_brain` 布局，配置 ruff + pytest
-2. `docker-compose.infra.yml`：Milvus standalone（含 etcd + minio），基于官方编排改造
+2. `docker-compose.infra.yml`：Milvus standalone（含 etcd + minio）+ Attu 管理界面，基于官方编排改造
 3. `settings.py`：pydantic-settings，`.env.example` 完整列出所有配置项（含 §4.5 图谱预留、§5 消融开关）
 4. `core/ablation.py`：`AblationConfig` 定义
 5. `utils/logging.py`：结构化日志 + `trace_id`

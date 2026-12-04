@@ -31,7 +31,13 @@ docker compose -f docker-compose.infra.yml up -d
 docker compose -f docker-compose.infra.yml ps
 ```
 
-三个服务都显示 `healthy` 即可继续。
+三个服务都显示 `healthy`、Attu 显示 `Up` 即可继续（Attu 无健康检查）。
+
+### Attu 管理界面
+
+浏览器打开 <http://localhost:8001> 可直接查看 collection、执行检索、核对入库结果。
+
+首次访问会要求创建 Attu 的管理员账号并登录。这个账号是 Attu 自身的登录凭据，与 Milvus 鉴权无关 —— 本项目本地 Milvus 未开启鉴权，所以不需要额外填 Milvus 用户名密码。账号请自己记牢。
 
 ## 4. 校验本地模型
 

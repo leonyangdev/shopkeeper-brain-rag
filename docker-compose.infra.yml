@@ -9,7 +9,7 @@
 #   etcd 与 minio 的版本由官方锁定，自行拼版本极易出现协议不兼容，
 #   因此这里不做改动，只把数据卷改成命名卷并补全健康检查。
 #
-# 启动顺序：etcd 与 minio 都健康后才启动 milvus。
+# 启动顺序：etcd 与 minio 都健康后才启动 milvus，milvus 健康后才启动 attu。
 #   用 condition: service_healthy 而非单纯 depends_on，
 #   否则 milvus 会在依赖尚未就绪时启动并反复重启。
 # ──────────────────────────────────────────────────────────────
@@ -94,6 +94,27 @@ services:
       etcd:
         condition: service_healthy
       minio:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - infra
+
+  attu:
+    container_name: shopkeeper-brain-attu
+    # Attu 是 Milvus 的官方 Web 管理界面。版本号与 Milvus 主版本保持一致
+    # （v3.0.2 对应 Milvus 3.0.x）—— Attu 通过 Milvus 的 API 通信，
+    # 主版本不匹配时会因接口变更而部分功能不可用。
+    image: zilliz/attu:v3.0.2
+    environment:
+      # 容器间通过服务名访问，不走宿主机端口；协议头必须写全，
+      # 只写 milvus:19530 时 Attu 会按 http 拼接，建连失败。
+      MILVUS_URL: http://milvus:19530
+    ports:
+      # 容器内固定监听 3000。宿主机映射到 8001 是为了避开
+      # 后端 API 的 8000 与 Next.js 的 3000，方便同时开三个界面。
+      - "8001:3000"
+    depends_on:
+      milvus:
         condition: service_healthy
     restart: unless-stopped
     networks:
