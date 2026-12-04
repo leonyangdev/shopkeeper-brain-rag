@@ -106,9 +106,15 @@ services:
     # 主版本不匹配时会因接口变更而部分功能不可用。
     image: zilliz/attu:v3.0.2
     environment:
-      # 容器间通过服务名访问，不走宿主机端口；协议头必须写全，
-      # 只写 milvus:19530 时 Attu 会按 http 拼接，建连失败。
-      MILVUS_URL: http://milvus:19530
+      # Attu 3.x 的变量名是 MILVUS_ADDRESS，不是 2.x 的 MILVUS_URL。
+      # 填 2.x 的名字不会报错，只是被忽略，界面就会退化成手动填连接信息。
+      # 这里用服务名而非宿主机的 localhost —— Attu 的服务端在容器内发起
+      # 连接，localhost 指向 Attu 自己。
+      MILVUS_ADDRESS: milvus:19530
+      MILVUS_NAME: local-milvus
+      # Attu 3.x 默认开启 SSRF 防护，会拦截 10/172.16/192.168 等私网地址。
+      # 容器间的 172.19.0.x 正好落在拦截段内，不放开这一项就连不上本地 Milvus。
+      ATTU_SSRF_ALLOW_PRIVATE: "true"
     ports:
       # 容器内固定监听 3000。宿主机映射到 8001 是为了避开
       # 后端 API 的 8000 与 Next.js 的 3000，方便同时开三个界面。

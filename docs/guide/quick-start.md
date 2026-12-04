@@ -37,7 +37,13 @@ docker compose -f docker-compose.infra.yml ps
 
 浏览器打开 <http://localhost:8001> 可直接查看 collection、执行检索、核对入库结果。
 
-首次访问会要求创建 Attu 的管理员账号并登录。这个账号是 Attu 自身的登录凭据，与 Milvus 鉴权无关 —— 本项目本地 Milvus 未开启鉴权，所以不需要额外填 Milvus 用户名密码。账号请自己记牢。
+**Milvus 连接已预置**，不需要手填地址。Attu 启动时读取 `MILVUS_ADDRESS` 并写入一条名为 `local-milvus` 的默认连接，日志中会打印：
+
+```text
+[seed] Default connection created: local-milvus → milvus:19530/default
+```
+
+首次访问只需创建 Attu 自身的管理员账号并登录。这个账号与 Milvus 鉴权无关 —— 本地 Milvus 未开启鉴权，所以不需要填 Milvus 用户名密码。账号请自己记牢。
 
 ## 4. 校验本地模型
 
