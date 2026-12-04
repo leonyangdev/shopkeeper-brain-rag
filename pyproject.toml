@@ -73,3 +73,11 @@ markers = [
 filterwarnings = [
     "ignore:builtin type (SwigPy|swigvarlink).* has no __module__ attribute:DeprecationWarning",
 ]
+# 默认把日志实时打到终端。pytest 默认只在用例失败时回显捕获内容，
+# 而检索、建库这类逻辑的关键信息都在日志里（命中数、耗时、降级路径），
+# 等失败了才看等于失去现场。没有日志的用例不会产生任何输出。
+log_cli = true
+log_cli_level = "INFO"
+# 只要 message：structlog 渲染出的一行里已含时间、级别与 logger，
+# 再加前缀会重复成「05:19:46 INFO demo | 2026-12-04T05:19:46 [info] ...」
+log_cli_format = "%(message)s"

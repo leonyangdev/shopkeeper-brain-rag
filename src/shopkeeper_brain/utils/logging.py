@@ -74,17 +74,26 @@ def configure_logging(level: str = "INFO", json_logs: bool = False) -> None:
     Args:
         level: 日志级别名称，如 INFO / DEBUG。
         json_logs: True 输出 JSON 行（生产），False 输出可读行（开发）。
-    """
-    logging.basicConfig(
-        format="%(message)s",
-        stream=sys.stdout,
-        level=getattr(logging, level.upper(), logging.INFO),
-    )
 
+    为什么走标准库 logging 而不是 structlog 的 PrintLogger：
+    PrintLogger 直接写 stdout，等于绕开了 logging 体系。后果是 pytest 的
+    `caplog` / `--log-cli-level` 完全看不到业务日志，uvicorn、第三方库的
+    日志格式也和我们不一致。交给 logging 输出后，全项目只有一条日志通路。
+    """
+    log_level = getattr(logging, level.upper(), logging.INFO)
+
+    # 注意最后一个处理器是 renderer，而不是 ProcessorFormatter.wrap_for_formatter。
+    # 两者差别在于「谁来渲染」：
+    # - wrap_for_formatter 把事件字典塞进 LogRecord，交给 formatter 渲染。
+    #   但 pytest 的 live log 与 caplog 用的是它们自己的 formatter，拿到的是
+    #   字典 repr（`{'chunks': 42, 'event': '索引完成'}`），完全没法看。
+    # - 先渲染成字符串再交给 logging，则无论谁接管输出，看到的都是同一行
+    #   可读文本。代价是第三方库自己打的日志不走 ConsoleRenderer。
     shared_processors: list[Any] = [
         structlog.contextvars.merge_contextvars,
         _inject_trace_id,
-        structlog.processors.add_log_level,
+        structlog.stdlib.add_log_level,
+        structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso", utc=False),
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
@@ -96,12 +105,26 @@ def configure_logging(level: str = "INFO", json_logs: bool = False) -> None:
         else structlog.dev.ConsoleRenderer(colors=sys.stdout.isatty())
     )
 
+    # 消息已经是完整的一行，再加前缀只会重复时间与级别
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    # 打标记，便于重复调用时只摘掉自己挂的那个 handler
+    handler._shopkeeper_brain = True  # type: ignore[attr-defined]
+
+    # 只移除本函数上次挂的 handler，不能 handlers.clear()：pytest 的
+    # live logging 与 caplog 都把 handler 挂在 root 上，一并清掉会导致
+    # 测试期间任何日志都看不到。
+    root_logger = logging.getLogger()
+    for existing in list(root_logger.handlers):
+        if getattr(existing, "_shopkeeper_brain", False):
+            root_logger.removeHandler(existing)
+    root_logger.addHandler(handler)
+    root_logger.setLevel(log_level)
+
     structlog.configure(
         processors=[*shared_processors, renderer],
-        wrapper_class=structlog.make_filtering_bound_logger(
-            getattr(logging, level.upper(), logging.INFO)
-        ),
-        logger_factory=structlog.PrintLoggerFactory(),
+        logger_factory=structlog.stdlib.LoggerFactory(),
+        wrapper_class=structlog.stdlib.BoundLogger,
         cache_logger_on_first_use=True,
     )
 

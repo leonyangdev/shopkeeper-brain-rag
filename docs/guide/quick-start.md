@@ -144,7 +144,7 @@ make docs-dev                                          # 前台运行，Ctrl+C �
 ## 验证环境是否正常
 
 ```bash
-uv run pytest -q                    # 单元测试，48 项
+uv run pytest -q                    # 单元测试（日志默认实时输出）
 uv run python scripts/check_milvus.py      # Milvus 连通性与稀疏向量支持
 uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对齐
 ```
