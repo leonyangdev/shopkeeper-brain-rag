@@ -299,17 +299,27 @@ uv run python scripts/eval_retrieval.py   # 确认指标无退化
 
 ### 7.1 格式
 
-采用 [Conventional Commits](https://www.conventionalcommits.org/)：
+采用 [Conventional Commits](https://www.conventionalcommits.org/)。**首行遵循规范，正文可用 Markdown**：
 
-```
+```text
 <type>(<scope>): <简短描述>
 
-<正文：为什么这么改、影响是什么>
+<正文，推荐用 Markdown 组织：## 小标题 / - 列表 / **强调** / `代码`>
 
-<脚注：BREAKING CHANGE / 关联阶段>
+<脚注：Refs / BREAKING CHANGE>
 ```
 
-### 7.2 type
+**首行禁止使用 Markdown**。`git log --oneline`、GitHub 提交列表、各种 Git 客户端都只展示首行，`**加粗**` 在那里的显示效果是四个星号而不是粗体。首行只写「做了什么」。
+
+**正文推荐使用 Markdown**。一次非平凡的改动通常要回答三件事：为什么改、改了什么、怎么验证。用 `##` 分节后，reviewer 扫一眼就能定位到关心的部分，比大段连续文字高效得多。
+
+### 7.2 正文要求
+
+不强制固定小标题。正文只需讲清三件事：**改了什么、为什么改、怎么验证的**。分几段、标题叫什么，由改动本身决定 —— 改一个拼写错误不需要分三节。
+
+要求只有一条：**尽量结构化**。用列表、小标题、代码片段代替大段连续文字，让 reviewer 能快速定位到自己关心的部分。
+
+### 7.3 type
 
 | type | 用途 |
 |---|---|
@@ -322,43 +332,90 @@ uv run python scripts/eval_retrieval.py   # 确认指标无退化
 | `chore` | 构建、依赖、配置 |
 | `eval` | 评测集与评测报告变更 |
 
-### 7.3 scope
+### 7.4 scope
 
 用模块名：`parsing` / `chunking` / `embedding` / `storage` / `retrieval` / `rerank` / `query` / `generation` / `knowledge_graph` / `pipeline` / `orchestration` / `api` / `evaluation` / `core` / `frontend` / `docs` / `infra`
 
 跨多模块时用 `core` 或省略 scope。
 
-### 7.4 示例
+### 7.5 示例
 
-```
+> 示例中的小标题只是结构示意，实际写作时按改动的复杂度调整，不必照搬。
+
+**示例一：新功能，含取舍说明**
+
+```text
 feat(retrieval): 实现倒数排名融合
 
-多路召回的稠密余弦分数与稀疏 lexical weight 量纲不同，直接加权需要
-归一化且参数难调。RRF 只用排名，天然免疫量纲问题。
+## 背景
 
-同时支持某一路为空时自动跳过，避免开关关闭时抛错。
+稠密召回给的是余弦相似度，稀疏召回给的是 lexical weight，两者量纲完全不同。
+直接加权求和需要先做归一化，而归一化参数本身难以调优 —— 调一个参数
+往往会让另一个维度的效果变差。
 
-阶段 3 / 消融开关 enable_fusion
+## 改动
+
+- 新增 `ReciprocalRankFusion`，公式 `score(d) = Σ 1 / (k + rank_i(d))`，k 默认 60
+- 只用排名不用分数，天然免疫量纲问题
+- 某一路返回空列表或整个 key 缺失时自动跳过，避免开关关闭时抛错
+- 支持为每一路配置独立权重，阶段 5 接图谱后可直接调权
+
+## 验证
+
+- 单元测试：RRF 公式正确性、权重生效、空输入降级
+- 消融实验 B → C：Recall@5 从 0.62 提升到 0.78
+
+Refs: PLAN §5.5 消融矩阵 / 阶段 3
 ```
 
-```
+**示例二：评测集变更，单独提交**
+
+```text
 eval: 映射 dataset_v1 的 expected_chunk_ids 到阶段 1 索引
 
-阶段 1 索引完成，按 pooling 流程对 80 题跑 top-20 候选并人工判定。
-chunk_annotation_status 由 pending_index 改为 annotated。
+## 背景
 
-标注复核：随机抽 10 题，正确率 9/10。
+阶段 1 索引完成，`expected_chunk_ids` 仍是空数组，检索指标无法计算。
+
+## 改动
+
+按 pooling 流程对 80 题跑 top-20 候选并人工判定相关性：
+
+- `chunk_annotation_status` 由 `pending_index` 改为 `annotated`
+- 不修改任何题目内容，只补 chunk 标注
+
+## 验证
+
+- 随机抽 10 题复核，黄金 chunk 判定正确率 9/10
+- 5 份扫描件未被误判为重复文档
+
+Refs: AGENTS §6.2
 ```
 
-```
+**示例三：修 bug，写清根因**
+
+```text
 fix(storage): 修正扫描件被误判为重复
 
-5 份优利德扫描件提取文本均为空字符串，md5 相同，去重逻辑把它们
-当成了同一份文档。改为基于 PDF 字节哈希 file_hash 去重，OCR 完成后
-再算 content_hash 用于增量检测。
+## 背景
+
+5 份扫描件提取文本均为空字符串，md5 完全相同，去重逻辑把它们当成了
+同一份文档。结果库里只有 1 条记录，其余 4 份的型号信息全部丢失。
+
+## 改动
+
+- 去重依据改为 `file_hash`（PDF 字节哈希）
+- `content_hash` 改为 OCR 完成后再计算，仅用于增量更新检测
+
+## 验证
+
+- 5 份扫描件分别入库，各为独立 Document
+- 45 份语料重建索引，文档 ID 与评测集 45/45 匹配
+
+Refs: AGENTS §3.6.6 硬性约束
 ```
 
-### 7.5 规则
+### 7.6 规则
 
 1. **一次提交只做一件事**。禁止「顺便改了 X」的混杂提交。
 2. **每个阶段的可验收项通过后单独提交**，便于回溯。
