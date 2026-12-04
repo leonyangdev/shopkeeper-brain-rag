@@ -27,17 +27,33 @@ Milvus 加字段需要重建 collection 并重新灌入全部数据，代价极�
 
 | 能力 | 字段 | 阶段 1 状态 |
 |---|---|---|
-| 多租户 | `tenant_id`（建索引） | 恒为 `default` |
+| 多租户 | `tenant_id`（建索引） | 恒为 `default`，检索默认按租户过滤 |
 | 权限 | `allowed_roles` | 恒为空 |
 | 版本链 | `supersedes`、`effective_date` | 恒为 null |
-| 软删除 | `is_active`、`deleted_at` | `is_active` 已生效 |
+| 软删除 | `is_active`、`deleted_at` | `is_active` 已生效，检索默认过滤 |
 | 分区加速 | `tenant_id` 作 partition key | 字段存在 |
+| 稀疏召回 | `sparse_vector` | 字段已建，阶段 3 写入 |
+| 图谱过滤 | `entity_ids` | 字段已建，恒为空数组 |
 
 `tenant_id` 必须建索引：多租户场景下每个查询都带该过滤条件，
 无索引会退化成全表扫描。
+
+## 文档级字段为什么冗余到切片行
+
+Milvus 的标量过滤只能作用于当前 collection 的字段。如果把品牌、型号放在独立的
+文档表，`ARRAY_CONTAINS(product_models, "G540")` 就无法与向量检索组合。
+
+因此切片行冗余了文档级的 `file_hash`、`product_models`、`brand`、`product_line`、
+`category`、`doc_type`、`language`、`doc_version` 与 `file_name`。代价是存储放大，
+换来的是「在 G540 的手册里找内存安装」这类组合过滤能力。
+
+`file_name` 冗余还有第二个原因：检索结果必须直接展示引用来源，而向量检索只返回
+切片行；不带文件名就要为每次展示回查文档表，当前架构并没有这样一张表。
 
 ## 切片字段的储备
 
 `entity_ids` 为空数组、`parent_chunk_id` 为 null、`chunk_level` 为 `small` ——
 这些字段阶段 1 没有业务含义，但阶段 5 做图谱过滤与父子块检索时直接可用，
 不需要重建 collection。
+
+完整 schema 与索引定义见 [Indexing Pipeline](/architecture/indexing#milvus-schema)。

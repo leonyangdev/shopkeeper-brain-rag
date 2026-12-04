@@ -6,11 +6,13 @@
 
 **阶段 0 · 工程骨架与基础设施 —— 已完成**（tag `v0`）。
 
-已交付：`uv` 工程（Python 3.12 + ruff + pytest）、Milvus 基础设施编排、`core/` 领域模型与 8 个消融开关、Graph 空对象预留、本地模型校验脚本、VitePress 文档站、`Makefile` 与 `.vscode` 一键启动。
+**阶段 1 · Indexing Pipeline —— 已完成。**
 
-验收结果：51 项单元测试通过、`ruff check` 零告警、Milvus 健康检查通过、BGE-M3 输出 1024 维稠密 + 250002 维稀疏、文档 ID 与评测集 45/45 对齐。
+已交付：`uv` 工程（Python 3.12 + ruff + pytest）、Milvus 基础设施编排、`core/` 领域模型与 8 个消融开关、Graph 空对象预留、完整索引链路（PyMuPDF + RapidOCR 解析、标题感知切分、BGE-M3 向量化、Milvus 写入）、VitePress 文档站、`Makefile` 与 `.vscode` 一键启动。
 
-下一步：阶段 1 · Indexing Pipeline（含 OCR）。
+阶段 1 实测：45 份 PDF → 38 份合并文档（6 组同内容多型号）→ 1497 个切片；8 份扫描件全部 OCR 成功并缓存；索引 doc_id 与评测集 38/38 对齐；schema 含 30 个字段（`entity_ids` / `sparse_vector` 等预留就位）；型号过滤与软删除过滤验证通过；79 项单元测试 + 4 项 Milvus 集成测试通过；`ruff check` 零告警。
+
+下一步：阶段 2 · Retrieval Pipeline（稠密基线 → 稀疏 → RRF → 精排的单一变量消融）。
 
 ## 快速开始
 
@@ -24,6 +26,7 @@ cp .env.example .env                                     # 配置，确认 HF_HO
 docker compose -f docker-compose.infra.yml up -d
 
 uv run python scripts/check_models.py                    # 校验本地模型可加载、维度正确
+uv run python scripts/ingest.py data/raw --recreate      # 建立索引（首次需数分钟）
 ```
 
 VS Code 里按 `Cmd+Shift+B` 选「▶ 一键启动全栈（开发）」等价于上面的 `docker compose` 命令；`Cmd+Shift+P` →「■ 停止全部服务」停止。
@@ -43,11 +46,13 @@ VS Code 里按 `Cmd+Shift+B` 选「▶ 一键启动全栈（开发）」等价�
 
 ```bash
 uv run pytest -q                               # 单元测试
+uv run pytest -q tests/integration -m integration   # Milvus 集成测试（需容器已启动）
 uv run python scripts/check_milvus.py          # Milvus 连通性与稀疏向量支持
 uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对齐
+uv run python scripts/inspect_schema.py        # 索引结果、schema 与型号过滤检查
 ```
 
-三项全部通过，说明本地环境与阶段 0 验收一致。
+全部通过，说明本地环境与阶段 1 验收一致。
 
 想在宿主机直接调文档站（而非容器）：先 `docker compose -f docker-compose.infra.yml stop docs` 让出 5173，再 `make docs-dev`，依赖需先 `cd docs && pnpm install`。
 
@@ -82,7 +87,7 @@ src/shopkeeper_brain/
 └── utils/           日志、哈希、文本工具
 ```
 
-阶段 0 只实现了 `core/`、`config/`、`utils/`，以及图谱留空的 `storage/`、`knowledge_graph/`；其余目录随对应阶段落地。
+阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；检索、精排、生成、API 随阶段 2~4 落地。
 
 ## 术语
 

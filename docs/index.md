@@ -39,6 +39,23 @@ features:
 | 文档站 | VitePress 骨架，容器内随一键启动一起运行 |
 | 开发体验 | `Makefile` 收口常用命令，`.vscode` 一键启动 / 停止 |
 
-验收结果：51 项单元测试通过、`ruff check` 零告警、Milvus 健康检查通过、BGE-M3 输出 1024 维稠密 + 250002 维稀疏、文档 ID 与评测集 45/45 对齐。
+**阶段 1 · Indexing Pipeline —— 已完成。**
 
-下一步：阶段 1 · Indexing Pipeline（含 OCR），把 PDF 变成 Milvus 里可检索的向量数据。
+| 交付物 | 内容 |
+|---|---|
+| 解析 | PyMuPDF 文字层 + RapidOCR 扫描件，8 份扫描件全部识别，结果缓存 |
+| 切分 | 标题感知递归切分，500 字 / 80 重叠，保留页码与 `heading_path` |
+| 向量化 | BGE-M3 本地推理（MPS / CUDA / CPU），阶段 1 写 1024 维稠密向量 |
+| 存储 | Milvus 30 字段 schema，含 `entity_ids` / `sparse_vector` 预留 |
+| 流水线 | 45 份 PDF → 38 份文档（6 组多型号合并）→ 1497 个切片 |
+| 评测资产 | 80 题草稿 `data/eval/questions_draft.jsonl`，五维分布固定 |
+| 测试 | 79 项单元测试 + 4 项 Milvus 集成测试 |
+
+验收结果：索引失败 0、索引 doc_id 与评测集 38/38 对齐、型号过滤分别命中
+G540 / S520 Gen2 / S540、软删除过滤生效、重建幂等、`ruff check` 零告警。
+
+下一步：阶段 2 · Retrieval Pipeline，先用稠密单路召回建立基线，再按单一变量
+加入稀疏召回、RRF 与精排，用 `Recall@k` / `MRR` / `HitRate` 观测每一步增益。
+
+- 阅读阶段 1 的实现细节与取舍：[阶段 1 · Indexing Pipeline](/phases/phase-1)
+- 想看数据流与 schema：[Indexing Pipeline 架构](/architecture/indexing)

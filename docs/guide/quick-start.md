@@ -44,6 +44,34 @@ uv run python scripts/check_models.py
 
 这一步失败说明 `HF_HOME` 指错了，后面所有检索都会跟着失败，先修它。
 
+### 4. 建立索引
+
+```bash
+uv run python scripts/ingest.py data/raw --recreate
+```
+
+阶段 1 之后必做这一步：Milvus 里没有数据，检索与问答都无从谈起。
+
+| 命令 | 用途 |
+|---|---|
+| `--recreate` | 删除并重建 collection，schema 变更或全量重灌时用 |
+| 不带参数 | 增量索引；同一文档先删后写，重复执行不会产生重复数据 |
+| `--dry-run` | 只解析与切片，不加载模型、不写库，用于快速检查解析质量 |
+| `--no-ocr` | 跳过扫描件，只重建文字层部分 |
+| `--limit 5` | 只处理前 5 个文件，冒烟测试用 |
+
+首次全量索引约需数分钟：8 份扫描件要做 OCR，1497 个切片要做向量化。
+OCR 结果会缓存到 `data/parsed/`，之后重建索引不会重新识别扫描件。
+
+确认入库结果：
+
+```bash
+uv run python scripts/inspect_schema.py
+```
+
+它会打印字段清单、索引、切片数、文档数与抽样切片，并检查
+G540 / S520 Gen2 / S540 三个型号的过滤是否有命中。
+
 ## 方式一：一键启动
 
 ### VS Code
@@ -52,7 +80,7 @@ uv run python scripts/check_models.py
 
 各服务的输出分在独立终端面板里，互不干扰。要停止按 `Cmd+Shift+P` → **「■ 停止全部服务」**。
 
-> **当前阶段说明**：阶段 0 已完成，仓库里还没有 `api/` 与 `frontend/`，一键启动拉起的是**全部容器**（Milvus、etcd、minio、Attu、文档站）。后端在阶段 4、前端在阶段 8 完成后，把它们加进该任务的 `dependsOn` 即可。
+> **当前阶段说明**：阶段 0 与阶段 1 已完成，仓库里还没有 `api/` 与 `frontend/`，一键启动拉起的是**全部容器**（Milvus、etcd、minio、Attu、文档站）。后端在阶段 4、前端在阶段 8 完成后，把它们加进该任务的 `dependsOn` 即可。
 
 ### 命令行
 
@@ -145,13 +173,17 @@ make docs-dev                                          # 前台运行，Ctrl+C �
 
 ```bash
 uv run pytest -q                    # 单元测试（日志默认实时输出）
+uv run pytest -q tests/integration -m integration   # Milvus 集成测试（需容器已启动）
 uv run python scripts/check_milvus.py      # Milvus 连通性与稀疏向量支持
 uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对齐
+uv run python scripts/inspect_schema.py    # 阶段 1 索引结果与 schema 检查
 ```
 
-三个都通过，说明本地环境与阶段 0 的验收结果一致，可以进入阶段 1。
+全绿说明本地环境与阶段 1 的验收结果一致，可以进入阶段 2。
 
 ## 下一步
 
 - 想理解设计取舍：[架构总览](/architecture/overview)
+- 想看索引链路：[Indexing Pipeline](/architecture/indexing)
+- 想看阶段 1 的验收细节：[阶段 1 · Indexing Pipeline](/phases/phase-1)
 - 想读代码：[推荐阅读顺序](/source/reading-path)

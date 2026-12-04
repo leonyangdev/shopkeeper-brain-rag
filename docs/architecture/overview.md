@@ -15,7 +15,10 @@
 直接 import `embedding` 的具体实现，只能由 `pipeline` 把 embedder 注入进去。
 这条约束让每个能力层都可以独立单测，也让替换实现不影响邻居。
 
-> 阶段 0 已落地 `core/`、`config/`、`utils/`，以及只含空对象实现的 `storage/`、`knowledge_graph/`；其余层随对应阶段补齐。
+> 阶段 0 落地 `core/`、`config/`、`utils/` 与空对象实现；阶段 1 落地
+> `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与
+> `pipeline/indexing.py`。检索、精排、生成随阶段 2~6 补齐。
+> 索引链路细节见 [Indexing Pipeline](/architecture/indexing)。
 
 ## 两条流水线
 
