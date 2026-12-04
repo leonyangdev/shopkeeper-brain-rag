@@ -14,6 +14,7 @@
 ## 文件
 
 - [dataset_v1.jsonl](dataset_v1.jsonl) 是检索和生成共用的 80 题入口。
+- [questions_draft.jsonl](questions_draft.jsonl) 是阶段 1 的题目草稿导出：从 `dataset_v1` 抽出题面、维度、难度、参考答案要点、来源文件与 `expected_doc_ids`，并标注 `chunk_annotation_status=pending_index`。它不替代 `dataset_v1`，只是给检索标注流程一个扁平输入。
 - [candidates.jsonl](candidates.jsonl) 保留全部 120 道候选及筛选记录。入选记录的 `selected_id` 对应评测集题号。
 - [dataset_generation_report.json](reports/dataset_generation_report.json) 记录语料哈希、文件覆盖、各类题量和校验状态。
 
@@ -38,7 +39,7 @@ PY
 - **答案评分**用 `reference_answer`、`expected_facts` 和 `expected_evidence`。关键词可以换写，型号、档位、数值、单位和限制条件应一致。多跳题按 `reasoning_chain` 核对证据如何共同支持结论。图表题按表格行列或图示位置复核。
 - **拒答评分**用 `answerable=false` 计算拒答正确率。回答应说明当前资料依据不足，不能用近似型号的答案补齐。可回答题被拒答时计作答错。
 - **检索评分**先按 `file_name`、`page_no`、`heading_path` 和 `reference_text` 识别相关段落，再按 PLAN §6.3 用当前索引的 top-20 候选审核 `expected_chunk_ids`。为需要的多段证据分别确认 chunk，必要时从其他检索配置补充候选。图像证据缺失于当前索引时，记录对应的解析或索引覆盖缺口。完成映射后再跑 Recall@k、MRR 和 HitRate，拒答题单独计拒答率。
-- **索引版本**变化时重新映射 chunk，保留题号、题集版本和 PDF 证据。暂未建库，所以可回答题的 `expected_chunk_ids` 都是空数组，状态为 `pending_index`。拒答题的证据数组为空是预期行为。
+- **索引版本**变化时重新映射 chunk，保留题号、题集版本和 PDF 证据。阶段 1 已将 45 份 PDF 索引为 1497 个切片（38 份合并文档）；`expected_chunk_ids` 仍为空，状态为 `pending_index`，需要在阶段 2 建立基线后用 top-20 候选做 pooling 标注。拒答题的证据数组为空是预期行为。
 
 ## 引用和审核
 
