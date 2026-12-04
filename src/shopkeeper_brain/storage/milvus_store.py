@@ -1,0 +1,553 @@
+"""Milvus 向量存储实现。
+
+职责：封装 collection 建表、upsert、软删除、稠密检索与原始行查询。
+
+在分层中的位置：能力层 storage 的具体实现，实现 `BaseVectorStore` 契约。
+
+设计要点：
+- **schema 必须一次建齐**：Milvus 新增字段需要重建 collection 并重灌全部数据。
+  因此 `sparse_vector`、`entity_ids`、`parent_chunk_id`、`extra` 等阶段 3~5
+  才会用到的字段在阶段 1 就建好，写入默认值。
+- **文档级字段冗余到切片行**：检索时的标量过滤只能作用于当前 collection。
+  把 `product_models`、`brand`、`doc_type` 等冗余到每个切片行，才能实现
+  「在 G540 的手册里找内存安装」这类组合过滤。这是向量库的常规去规范化。
+- **`is_active` 与 `tenant_id` 在存储层强制过滤**：软删除与多租户隔离不能
+  依赖调用方自觉。`search_dense` 默认只返回当前租户、未删除的切片，
+  需要看历史数据时显式传 `include_inactive=True`。
+- **向量写入后必须 flush 才对检索可见**：Milvus 的数据先进入可增长的段，
+  flush 并封段后才建立索引。这不是性能选项，而是可见性语义 —— 不 flush
+  直接搜索会返回空结果，且不会报错。
+- **时间字段用 INT64 存 Unix 毫秒**：Milvus 没有 datetime 类型。存毫秒而非
+  秒，是为了在「同一秒内导入多份文档」时仍能正确排序。
+"""
+
+import json
+from datetime import UTC, datetime
+from enum import Enum
+
+from pymilvus import DataType, MilvusClient
+
+from shopkeeper_brain.config.constants import (
+    EMBEDDING_DIM,
+    FIELD_BRAND,
+    FIELD_CATEGORY,
+    FIELD_CHAR_COUNT,
+    FIELD_CHUNK_ID,
+    FIELD_CHUNK_INDEX,
+    FIELD_CHUNK_LEVEL,
+    FIELD_CREATED_AT,
+    FIELD_DENSE_VECTOR,
+    FIELD_DOC_ID,
+    FIELD_DOC_TYPE,
+    FIELD_DOC_VERSION,
+    FIELD_ENTITY_IDS,
+    FIELD_EXTRA,
+    FIELD_FILE_HASH,
+    FIELD_FILE_NAME,
+    FIELD_HEADING_PATH,
+    FIELD_IS_ACTIVE,
+    FIELD_KEYWORDS,
+    FIELD_LANGUAGE,
+    FIELD_PAGE_NO,
+    FIELD_PAGE_RANGE,
+    FIELD_PARENT_CHUNK_ID,
+    FIELD_PRODUCT_LINE,
+    FIELD_PRODUCT_MODELS,
+    FIELD_SECTION_TYPE,
+    FIELD_SPARSE_VECTOR,
+    FIELD_SUMMARY,
+    FIELD_TENANT_ID,
+    FIELD_TEXT,
+    FIELD_TOKEN_COUNT,
+)
+from shopkeeper_brain.core.chunk import ChunkMetadata
+from shopkeeper_brain.core.enums import ChunkLevel, RecallSource, SectionType
+from shopkeeper_brain.core.retrieval import RetrievedChunk
+from shopkeeper_brain.exceptions import StorageError
+from shopkeeper_brain.storage.base import BaseVectorStore, ChunkRecord
+from shopkeeper_brain.utils.logging import get_logger
+
+logger = get_logger(__name__)
+
+# 单次 upsert 的记录数。Milvus 对单请求体积有上限，过大请求会超时；
+# 256 条 × 1024 维 float 约 1 MB，是稳妥的批量。
+_UPSERT_BATCH_SIZE = 256
+
+# 检索时需要的标量字段（不含向量）。显式列出而不是用 `*`，
+# 避免把 1024 维向量也拉回客户端，浪费带宽与内存。
+_OUTPUT_FIELDS = [
+    FIELD_CHUNK_ID,
+    FIELD_DOC_ID,
+    FIELD_CHUNK_INDEX,
+    FIELD_TEXT,
+    FIELD_FILE_NAME,
+    FIELD_PAGE_NO,
+    FIELD_PAGE_RANGE,
+    FIELD_HEADING_PATH,
+    FIELD_SECTION_TYPE,
+    FIELD_CHAR_COUNT,
+    FIELD_TOKEN_COUNT,
+    FIELD_PARENT_CHUNK_ID,
+    FIELD_CHUNK_LEVEL,
+    FIELD_SUMMARY,
+    FIELD_KEYWORDS,
+    FIELD_ENTITY_IDS,
+    FIELD_TENANT_ID,
+    FIELD_IS_ACTIVE,
+    FIELD_CREATED_AT,
+    FIELD_EXTRA,
+    FIELD_BRAND,
+    FIELD_PRODUCT_LINE,
+    FIELD_PRODUCT_MODELS,
+    FIELD_CATEGORY,
+    FIELD_DOC_TYPE,
+    FIELD_LANGUAGE,
+    FIELD_DOC_VERSION,
+    FIELD_FILE_HASH,
+]
+
+# schema 全部字段名，用于软删除时回写行前剔除客户端附加键。
+_SCHEMA_FIELDS = frozenset([*_OUTPUT_FIELDS, FIELD_DENSE_VECTOR, FIELD_SPARSE_VECTOR])
+
+
+class MilvusVectorStore(BaseVectorStore):
+    """基于 Milvus 的向量存储。"""
+
+    def __init__(self, uri: str, collection_name: str, dimension: int = EMBEDDING_DIM):
+        """初始化并建立连接。
+
+        Args:
+            uri: Milvus 连接地址，如 `http://localhost:19530`。
+            collection_name: collection 名称。
+            dimension: 稠密向量维度。由嵌入模型决定，换模型必须重建 collection。
+        """
+        self._collection = collection_name
+        self._dimension = dimension
+        try:
+            self._client = MilvusClient(uri=uri)
+        except Exception as error:
+            raise StorageError(f"连接 Milvus 失败：{uri}（{error}）") from error
+
+    def ensure_collection(self, *, recreate: bool = False) -> None:
+        """确保 collection 存在。"""
+        try:
+            exists = self._client.has_collection(self._collection)
+            if exists and recreate:
+                self._client.drop_collection(self._collection)
+                logger.info("已删除旧 collection", collection=self._collection)
+                exists = False
+            if not exists:
+                self._client.create_collection(
+                    collection_name=self._collection,
+                    schema=self._build_schema(),
+                    index_params=self._build_index_params(),
+                )
+                logger.info("collection 创建完成", collection=self._collection)
+            # create_collection 带 index_params 时通常会自动 load，
+            # 重复 load 是幂等操作，显式调用保证检索可用。
+            self._client.load_collection(self._collection)
+        except Exception as error:
+            raise StorageError(f"初始化 collection 失败：{error}") from error
+
+    def _build_schema(self) -> object:
+        """构造 collection schema。
+
+        Returns:
+            Milvus CollectionSchema。
+        """
+        schema = MilvusClient.create_schema(
+            auto_id=False,
+            enable_dynamic_field=False,
+        )
+        # ── 身份 ──
+        schema.add_field(
+            FIELD_CHUNK_ID, DataType.VARCHAR, is_primary=True, max_length=64
+        )
+        schema.add_field(FIELD_DOC_ID, DataType.VARCHAR, max_length=64)
+        schema.add_field(FIELD_CHUNK_INDEX, DataType.INT32)
+
+        # ── 内容与结构 ──
+        schema.add_field(FIELD_TEXT, DataType.VARCHAR, max_length=8192)
+        schema.add_field(FIELD_FILE_NAME, DataType.VARCHAR, max_length=512)
+        schema.add_field(FIELD_PAGE_NO, DataType.INT32)
+        schema.add_field(
+            FIELD_PAGE_RANGE,
+            DataType.ARRAY,
+            element_type=DataType.INT32,
+            max_capacity=64,
+        )
+        schema.add_field(FIELD_HEADING_PATH, DataType.VARCHAR, max_length=1024)
+        schema.add_field(FIELD_SECTION_TYPE, DataType.VARCHAR, max_length=32)
+        schema.add_field(FIELD_CHAR_COUNT, DataType.INT32)
+        schema.add_field(FIELD_TOKEN_COUNT, DataType.INT32)
+
+        # ── 父子（阶段 5 Small-to-Big 预留） ──
+        schema.add_field(FIELD_PARENT_CHUNK_ID, DataType.VARCHAR, max_length=64)
+        schema.add_field(FIELD_CHUNK_LEVEL, DataType.VARCHAR, max_length=16)
+
+        # ── 语义（阶段 5 预留） ──
+        schema.add_field(FIELD_SUMMARY, DataType.VARCHAR, max_length=1024)
+        schema.add_field(
+            FIELD_KEYWORDS,
+            DataType.ARRAY,
+            element_type=DataType.VARCHAR,
+            max_capacity=32,
+            max_length=128,
+        )
+        # 阶段 1 恒写空数组；阶段 5 写入实体 ID 后用于图谱过滤。
+        schema.add_field(
+            FIELD_ENTITY_IDS,
+            DataType.ARRAY,
+            element_type=DataType.VARCHAR,
+            max_capacity=64,
+            max_length=128,
+        )
+
+        # ── 权限与生命周期 ──
+        schema.add_field(FIELD_TENANT_ID, DataType.VARCHAR, max_length=64)
+        schema.add_field(FIELD_IS_ACTIVE, DataType.BOOL)
+        schema.add_field(FIELD_CREATED_AT, DataType.INT64)
+        schema.add_field(FIELD_EXTRA, DataType.JSON)
+
+        # ── 文档级冗余字段（检索过滤用） ──
+        schema.add_field(FIELD_FILE_HASH, DataType.VARCHAR, max_length=64)
+        schema.add_field(
+            FIELD_PRODUCT_MODELS,
+            DataType.ARRAY,
+            element_type=DataType.VARCHAR,
+            max_capacity=32,
+            max_length=128,
+        )
+        schema.add_field(FIELD_BRAND, DataType.VARCHAR, max_length=64)
+        schema.add_field(FIELD_PRODUCT_LINE, DataType.VARCHAR, max_length=64)
+        schema.add_field(FIELD_CATEGORY, DataType.VARCHAR, max_length=32)
+        schema.add_field(FIELD_DOC_TYPE, DataType.VARCHAR, max_length=32)
+        schema.add_field(FIELD_LANGUAGE, DataType.VARCHAR, max_length=16)
+        schema.add_field(FIELD_DOC_VERSION, DataType.VARCHAR, max_length=128)
+
+        # ── 向量 ──
+        schema.add_field(FIELD_DENSE_VECTOR, DataType.FLOAT_VECTOR, dim=self._dimension)
+        schema.add_field(FIELD_SPARSE_VECTOR, DataType.SPARSE_FLOAT_VECTOR)
+        return schema
+
+    @staticmethod
+    def _build_index_params() -> object:
+        """构造索引参数。
+
+        稠密向量用 AUTOINDEX + COSINE（BGE-M3 已归一化）；
+        稀疏向量用倒排索引 + IP（稀疏权重求和的语义）。
+
+        标量字段中，`tenant_id`、`is_active`、`doc_id`、`product_models`
+        是高频过滤条件，建 INVERTED 索引。Milvus 的标量过滤没有索引时会
+        全表扫描，多租户场景下这是致命的。
+        """
+        index_params = MilvusClient.prepare_index_params()
+        index_params.add_index(
+            field_name=FIELD_DENSE_VECTOR,
+            index_type="AUTOINDEX",
+            metric_type="COSINE",
+        )
+        index_params.add_index(
+            field_name=FIELD_SPARSE_VECTOR,
+            index_type="SPARSE_INVERTED_INDEX",
+            metric_type="IP",
+        )
+        for field_name in (
+            FIELD_DOC_ID,
+            FIELD_TENANT_ID,
+            FIELD_IS_ACTIVE,
+            FIELD_PRODUCT_MODELS,
+        ):
+            index_params.add_index(field_name=field_name, index_type="INVERTED")
+        return index_params
+
+    def upsert(self, records: list[ChunkRecord]) -> None:
+        """写入切片记录。"""
+        if not records:
+            return
+        rows = [self._record_to_row(record) for record in records]
+        try:
+            for start in range(0, len(rows), _UPSERT_BATCH_SIZE):
+                batch = rows[start : start + _UPSERT_BATCH_SIZE]
+                self._client.upsert(collection_name=self._collection, data=batch)
+        except Exception as error:
+            raise StorageError(f"写入 Milvus 失败：{error}") from error
+
+    def delete_by_document(self, doc_id: str) -> None:
+        """物理删除文档的全部切片。"""
+        try:
+            self._client.delete(
+                collection_name=self._collection,
+                filter=f"{FIELD_DOC_ID} == {json.dumps(doc_id)}",
+            )
+            self._client.flush(self._collection)
+        except Exception as error:
+            raise StorageError(f"删除文档切片失败：{doc_id}（{error}）") from error
+
+    def set_document_active(self, doc_id: str, *, active: bool) -> None:
+        """软删除/恢复文档。"""
+        try:
+            rows = self._client.query(
+                collection_name=self._collection,
+                filter=f"{FIELD_DOC_ID} == {json.dumps(doc_id)}",
+                # 软删除需要回写整行（Milvus 没有 UPDATE），因此必须取回向量。
+                output_fields=["*"],
+            )
+            if not rows:
+                logger.warning("软删除未命中任何切片", doc_id=doc_id)
+                return
+            updated: list[dict] = []
+            for row in rows:
+                # 客户端可能附加 schema 之外的键（如 `id`），回写前剔除，
+                # 否则 upsert 会因未知字段失败。
+                payload = {
+                    key: value for key, value in row.items() if key in _SCHEMA_FIELDS
+                }
+                payload[FIELD_IS_ACTIVE] = active
+                updated.append(payload)
+            self._client.upsert(collection_name=self._collection, data=updated)
+            self._client.flush(self._collection)
+            logger.info(
+                "文档软删除状态已更新",
+                doc_id=doc_id,
+                active=active,
+                chunks=len(updated),
+            )
+        except Exception as error:
+            raise StorageError(f"更新文档状态失败：{doc_id}（{error}）") from error
+
+    def flush(self) -> None:
+        """持久化写入，使数据对检索可见。"""
+        try:
+            self._client.flush(self._collection)
+        except Exception as error:
+            raise StorageError(f"flush 失败：{error}") from error
+
+    def count_chunks(self, expr: str | None = None) -> int:
+        """统计切片数量。"""
+        try:
+            rows = self._client.query(
+                collection_name=self._collection,
+                filter=expr or f'{FIELD_CHUNK_ID} != ""',
+                output_fields=["count(*)"],
+            )
+        except Exception as error:
+            raise StorageError(f"统计切片数量失败：{error}") from error
+        if not rows:
+            return 0
+        return int(rows[0].get("count(*)", 0))
+
+    def search_dense(
+        self,
+        vector: tuple[float, ...],
+        top_k: int,
+        *,
+        tenant_id: str | None = None,
+        expr: str | None = None,
+        include_inactive: bool = False,
+    ) -> list[RetrievedChunk]:
+        """稠密向量检索。"""
+        if top_k <= 0:
+            return []
+        filter_expr = self._build_filter(
+            tenant_id=tenant_id,
+            expr=expr,
+            include_inactive=include_inactive,
+        )
+        search_kwargs: dict[str, object] = {
+            "collection_name": self._collection,
+            "data": [list(vector)],
+            "anns_field": FIELD_DENSE_VECTOR,
+            "search_params": {"metric_type": "COSINE"},
+            "limit": top_k,
+            "output_fields": _OUTPUT_FIELDS,
+        }
+        if filter_expr:
+            search_kwargs["filter"] = filter_expr
+
+        try:
+            results = self._client.search(**search_kwargs)
+        except Exception as error:
+            raise StorageError(f"稠密检索失败：{error}") from error
+
+        hits = results[0] if results else []
+        retrieved: list[RetrievedChunk] = []
+        for rank, hit in enumerate(hits, start=1):
+            # 不同 pymilvus 版本的命中结构略有差异：字段可能平铺在 hit 上，
+            # 也可能收在 `entity` 里。两者都兼容，避免升级客户端后检索静默为空。
+            entity = hit.get("entity") or hit
+            retrieved.append(
+                RetrievedChunk(
+                    chunk_id=str(entity[FIELD_CHUNK_ID]),
+                    text=str(entity.get(FIELD_TEXT, "")),
+                    score=float(hit.get("distance", 0.0)),
+                    source=RecallSource.DENSE,
+                    metadata=self._row_to_metadata(entity),
+                    rank=rank,
+                )
+            )
+        return retrieved
+
+    def query_rows(
+        self,
+        expr: str,
+        output_fields: list[str],
+        limit: int = 100,
+    ) -> list[dict]:
+        """按标量条件查询原始行。"""
+        try:
+            return list(
+                self._client.query(
+                    collection_name=self._collection,
+                    filter=expr or f'{FIELD_CHUNK_ID} != ""',
+                    output_fields=output_fields,
+                    limit=limit,
+                )
+            )
+        except Exception as error:
+            raise StorageError(f"查询失败：{error}") from error
+
+    def drop_collection(self) -> None:
+        """删除 collection。"""
+        try:
+            if self._client.has_collection(self._collection):
+                self._client.drop_collection(self._collection)
+        except Exception as error:
+            raise StorageError(f"删除 collection 失败：{error}") from error
+
+    @staticmethod
+    def _build_filter(
+        *,
+        tenant_id: str | None,
+        expr: str | None,
+        include_inactive: bool,
+    ) -> str:
+        """拼装检索过滤表达式。
+
+        默认只返回未软删除的切片；租户条件与调用方表达式用 AND 组合。
+        调用方传进来的表达式整体加括号，避免 `a or b` 与默认条件组合后
+        优先级被改变（Milvus 的 AND 优先级高于 OR）。
+        """
+        clauses: list[str] = []
+        if not include_inactive:
+            clauses.append(f"{FIELD_IS_ACTIVE} == true")
+        if tenant_id:
+            clauses.append(f"{FIELD_TENANT_ID} == {json.dumps(tenant_id)}")
+        if expr:
+            clauses.append(f"({expr})")
+        return " and ".join(clauses)
+
+    @staticmethod
+    def _record_to_row(record: ChunkRecord) -> dict:
+        """把领域记录转换成 Milvus 行。
+
+        Args:
+            record: 待写入记录。
+
+        Returns:
+            可直接 upsert 的字典。
+        """
+        chunk = record.chunk
+        metadata = chunk.metadata
+        document = record.document
+        created_at = metadata.created_at or datetime.now(UTC)
+        return {
+            FIELD_CHUNK_ID: metadata.chunk_id,
+            FIELD_DOC_ID: metadata.doc_id,
+            FIELD_CHUNK_INDEX: metadata.chunk_index,
+            FIELD_TEXT: chunk.text,
+            FIELD_FILE_NAME: metadata.file_name or document.primary_file_name,
+            FIELD_PAGE_NO: metadata.page_no,
+            FIELD_PAGE_RANGE: list(metadata.page_range),
+            FIELD_HEADING_PATH: metadata.heading_path,
+            FIELD_SECTION_TYPE: str(metadata.section_type),
+            FIELD_CHAR_COUNT: metadata.char_count,
+            FIELD_TOKEN_COUNT: metadata.token_count,
+            # Milvus 的 VARCHAR 不接受 None；空字符串表示「无父块」。
+            FIELD_PARENT_CHUNK_ID: metadata.parent_chunk_id or "",
+            FIELD_CHUNK_LEVEL: str(metadata.chunk_level),
+            FIELD_SUMMARY: metadata.summary,
+            FIELD_KEYWORDS: list(metadata.keywords),
+            FIELD_ENTITY_IDS: list(metadata.entity_ids),
+            FIELD_TENANT_ID: metadata.tenant_id,
+            FIELD_IS_ACTIVE: metadata.is_active,
+            FIELD_CREATED_AT: int(created_at.timestamp() * 1000),
+            FIELD_EXTRA: dict(metadata.extra),
+            FIELD_FILE_HASH: document.file_hash,
+            FIELD_PRODUCT_MODELS: list(document.product_models),
+            FIELD_BRAND: document.brand,
+            FIELD_PRODUCT_LINE: document.product_line,
+            FIELD_CATEGORY: document.category,
+            FIELD_DOC_TYPE: document.doc_type,
+            FIELD_LANGUAGE: document.language,
+            FIELD_DOC_VERSION: document.doc_version,
+            FIELD_DENSE_VECTOR: list(record.dense_vector),
+            # 阶段 1 不输出稀疏向量，写空字典 —— Milvus 接受空稀疏向量，
+            # 这样字段存在但不参与任何检索，与「预留」语义一致。
+            FIELD_SPARSE_VECTOR: record.sparse_vector or {},
+        }
+
+    @staticmethod
+    def _row_to_metadata(row: dict) -> ChunkMetadata:
+        """把 Milvus 行还原成切片元数据。
+
+        Args:
+            row: 检索或查询返回的行。
+
+        Returns:
+            切片元数据。未知的枚举值回退到默认值，避免历史数据让检索崩溃。
+        """
+        section_type = _safe_enum(
+            SectionType, row.get(FIELD_SECTION_TYPE), SectionType.BODY
+        )
+        chunk_level = _safe_enum(
+            ChunkLevel, row.get(FIELD_CHUNK_LEVEL), ChunkLevel.SMALL
+        )
+        created_ms = row.get(FIELD_CREATED_AT)
+        created_at = (
+            datetime.fromtimestamp(int(created_ms) / 1000, tz=UTC)
+            if created_ms
+            else None
+        )
+        return ChunkMetadata(
+            chunk_id=str(row[FIELD_CHUNK_ID]),
+            doc_id=str(row[FIELD_DOC_ID]),
+            chunk_index=int(row.get(FIELD_CHUNK_INDEX, 0)),
+            file_name=str(row.get(FIELD_FILE_NAME, "")),
+            page_no=int(row.get(FIELD_PAGE_NO, 1)),
+            page_range=tuple(int(value) for value in row.get(FIELD_PAGE_RANGE) or ()),
+            heading_path=str(row.get(FIELD_HEADING_PATH, "")),
+            section_type=section_type,
+            char_count=int(row.get(FIELD_CHAR_COUNT, 0)),
+            token_count=int(row.get(FIELD_TOKEN_COUNT, 0)),
+            parent_chunk_id=str(row.get(FIELD_PARENT_CHUNK_ID) or "") or None,
+            chunk_level=chunk_level,
+            summary=str(row.get(FIELD_SUMMARY, "")),
+            keywords=tuple(str(value) for value in row.get(FIELD_KEYWORDS) or ()),
+            entity_ids=tuple(str(value) for value in row.get(FIELD_ENTITY_IDS) or ()),
+            tenant_id=str(row.get(FIELD_TENANT_ID, "default")),
+            is_active=bool(row.get(FIELD_IS_ACTIVE, True)),
+            created_at=created_at,
+            extra=dict(row.get(FIELD_EXTRA) or {}),
+        )
+
+
+def _safe_enum[EnumT: Enum](
+    enum_type: type[EnumT],
+    value: object,
+    default: EnumT,
+) -> EnumT:
+    """把值转成枚举，失败时回退默认值。
+
+    Args:
+        enum_type: 枚举类。
+        value: 原始值（可能是字符串或 None）。
+        default: 无法转换时的默认枚举成员。
+
+    Returns:
+        枚举成员。
+    """
+    try:
+        return enum_type(value)  # type: ignore[call-arg]
+    except (ValueError, TypeError):
+        return default

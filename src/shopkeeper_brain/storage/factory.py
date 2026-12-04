@@ -16,9 +16,12 @@
 
 from functools import lru_cache
 
+from shopkeeper_brain.config.constants import EMBEDDING_DIM
 from shopkeeper_brain.config.settings import Settings, get_settings
 from shopkeeper_brain.exceptions import ConfigError
+from shopkeeper_brain.storage.base import BaseVectorStore
 from shopkeeper_brain.storage.graph_base import BaseGraphStore
+from shopkeeper_brain.storage.milvus_store import MilvusVectorStore
 from shopkeeper_brain.storage.null_graph_store import NullGraphStore
 
 
@@ -68,3 +71,43 @@ def get_graph_store(settings: Settings | None = None) -> BaseGraphStore:
 def reset_graph_store_cache() -> None:
     """清除图存储缓存。仅供测试使用。"""
     _build_graph_store.cache_clear()
+
+
+@lru_cache(maxsize=2)
+def _build_vector_store(
+    uri: str,
+    collection_name: str,
+    dimension: int,
+) -> BaseVectorStore:
+    """按配置构造向量存储实例。
+
+    参数取原始配置值而非 `Settings` 对象，理由与图存储工厂相同：
+    保证缓存键可哈希、语义明确。
+    """
+    return MilvusVectorStore(
+        uri=uri,
+        collection_name=collection_name,
+        dimension=dimension,
+    )
+
+
+def get_vector_store(settings: Settings | None = None) -> BaseVectorStore:
+    """获取向量存储实例。
+
+    Args:
+        settings: 配置。省略时使用全局单例。
+
+    Returns:
+        Milvus 向量存储。同一进程内复用同一连接。
+    """
+    resolved = settings or get_settings()
+    return _build_vector_store(
+        resolved.milvus_uri,
+        resolved.milvus_collection,
+        EMBEDDING_DIM,
+    )
+
+
+def reset_vector_store_cache() -> None:
+    """清除向量存储缓存。仅供测试使用。"""
+    _build_vector_store.cache_clear()
