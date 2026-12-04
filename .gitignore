@@ -36,6 +36,9 @@ dist/
 docs/.vitepress/cache/
 docs/.vitepress/dist/
 *.tsbuildinfo
+# 文档站容器里的 pnpm 会把项目级 store 写进挂载的仓库根（bind mount 与容器
+# 自身文件系统不同盘时 pnpm 的降级行为），是纯缓存，不入库。
+.pnpm-store/
 
 # ──────────────────────────────────────────────────────────────
 # 环境变量与密钥（.env.example 是模板，必须入库）
