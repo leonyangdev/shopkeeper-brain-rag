@@ -23,3 +23,22 @@ features:
   - title: 引用可校验
     details: 引用是结构化对象而非正文里的 [1]，程序可断言每个编号都能映射到真实切片。
 ---
+
+## 当前进度
+
+**阶段 0 · 工程骨架与基础设施 —— 已完成**（tag `v0`）。
+
+| 交付物 | 内容 |
+|---|---|
+| 工程骨架 | Python 3.12 + `uv` + ruff + pytest，`src/shopkeeper_brain/` 布局 |
+| 基础设施 | `docker-compose.infra.yml`：Milvus standalone + etcd + minio + Attu |
+| 领域模型 | `core/` 全部实体、元数据与 Graph 预留字段 |
+| 消融开关 | `AblationConfig` 八个开关，默认值可导出为快照 |
+| 图谱预留 | `BaseGraphStore` / `NullGraphStore`、`BaseEntityExtractor` / `NullEntityExtractor` |
+| 校验脚本 | `check_models.py`、`check_milvus.py`、`verify_eval_doc_ids.py` |
+| 文档站 | VitePress 骨架，容器内随一键启动一起运行 |
+| 开发体验 | `Makefile` 收口常用命令，`.vscode` 一键启动 / 停止 |
+
+验收结果：51 项单元测试通过、`ruff check` 零告警、Milvus 健康检查通过、BGE-M3 输出 1024 维稠密 + 250002 维稀疏、文档 ID 与评测集 45/45 对齐。
+
+下一步：阶段 1 · Indexing Pipeline（含 OCR），把 PDF 变成 Milvus 里可检索的向量数据。

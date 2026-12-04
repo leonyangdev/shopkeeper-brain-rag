@@ -52,7 +52,7 @@ uv run python scripts/check_models.py
 
 各服务的输出分在独立终端面板里，互不干扰。要停止按 `Cmd+Shift+P` → **「■ 停止全部服务」**。
 
-> **当前阶段说明**：阶段 0 还没有 `api/` 与 `frontend/`，一键启动拉起的是**全部容器**（Milvus、etcd、minio、Attu、文档站）。后端在阶段 4、前端在阶段 8 完成后，把它们加进该任务的 `dependsOn` 即可。
+> **当前阶段说明**：阶段 0 已完成，仓库里还没有 `api/` 与 `frontend/`，一键启动拉起的是**全部容器**（Milvus、etcd、minio、Attu、文档站）。后端在阶段 4、前端在阶段 8 完成后，把它们加进该任务的 `dependsOn` 即可。
 
 ### 命令行
 
@@ -149,7 +149,7 @@ uv run python scripts/check_milvus.py      # Milvus 连通性与稀疏向量支�
 uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对齐
 ```
 
-三个都通过，说明本地环境已具备进入阶段 1 的条件。
+三个都通过，说明本地环境与阶段 0 的验收结果一致，可以进入阶段 1。
 
 ## 下一步
 
