@@ -1,0 +1,6 @@
+# pnpm 12 起，依赖的构建脚本默认被拦截（防止供应链投毒）。
+# VitePress 依赖 esbuild，而 esbuild 需要一个 postinstall 脚本来放置平台二进制；
+# 不显式放行会导致 pnpm install 报 ERR_PNPM_IGNORED_BUILDS。
+# 这里只放行 esbuild 一个，其余依赖的构建脚本仍然被拦截。
+allowBuilds:
+  esbuild: true

@@ -1,0 +1,170 @@
+"""全局配置。
+
+职责：从环境变量与 `.env` 读取全部配置，提供类型安全的访问入口。
+
+在分层中的位置：基础层 config/。被所有层引用，但自己不引用任何业务模块。
+
+设计要点：
+- **所有可调项都在这里**，代码里禁止硬编码路径、模型名、阈值。
+  硬编码会导致「换个语料目录就要改代码」，也让评测报告的配置快照不完整。
+- **消融开关也在这里**，通过 `to_ablation_config()` 导出为不可变的
+  `AblationConfig` 交给编排层。这样配置是「可变的启动参数」，
+  而编排层拿到的是「本次运行固定的快照」，两者职责分明。
+- **为什么 `HF_HUB_OFFLINE` 要显式应用**：
+  transformers 默认会联网校验模型版本。本地已有完整权重时，这个校验既慢
+  又会在断网时直接失败。启动时把它写进进程环境变量，
+  模型加载就会完全走本地缓存。
+"""
+
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from shopkeeper_brain.config.constants import DEFAULT_RRF_K
+from shopkeeper_brain.core.ablation import AblationConfig
+
+
+class Settings(BaseSettings):
+    """应用配置。
+
+    字段分组与环境变量名一一对应，见 `.env.example`。
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        # 允许 .env 里出现暂未使用的变量（如为后续阶段预留的配置），
+        # 不因此报错。否则加一个预留项就要同步改代码才能启动。
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # ── 应用 ──
+    app_env: str = "dev"
+    log_level: str = "INFO"
+    log_json: bool = False
+
+    # ── LLM（云端 API） ──
+    llm_provider: str = "deepseek"
+    llm_model: str = "deepseek-chat"
+    llm_api_key: str = ""
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_temperature: float = Field(default=0.1, ge=0.0, le=2.0)
+
+    # ── 本地模型 ──
+    embedding_model: str = "BAAI/bge-m3"
+    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    hf_home: Path = Path.home() / ".cache" / "huggingface"
+    # 默认开启离线模式：模型已下载完毕，联网校验只会拖慢启动并在断网时失败。
+    hf_hub_offline: bool = True
+    embedding_device: str = "auto"
+    embedding_batch_size: int = Field(default=8, gt=0)
+
+    # ── Milvus ──
+    milvus_uri: str = "http://localhost:19530"
+    milvus_collection: str = "shopkeeper_brain_chunks"
+
+    # ── 语料与解析 ──
+    raw_docs_dir: Path = Path("data/raw")
+    parsed_dir: Path = Path("data/parsed")
+    parser_strategy: str = "auto"
+    ocr_engine: str = "mineru"
+
+    # ── 切片 ──
+    chunk_size: int = Field(default=500, gt=0)
+    chunk_overlap: int = Field(default=80, ge=0)
+    chunk_strategy: str = "recursive"
+
+    # ── 检索参数 ──
+    dense_top_k: int = Field(default=30, gt=0)
+    sparse_top_k: int = Field(default=30, gt=0)
+    graph_top_k: int = Field(default=20, gt=0)
+    rrf_k: int = Field(default=DEFAULT_RRF_K, gt=0)
+    rerank_top_k: int = Field(default=5, gt=0)
+
+    # ── 消融开关（单一变量实验用） ──
+    enable_query_rewrite: bool = True
+    enable_hypothetical_document: bool = False
+    enable_dense_recall: bool = True
+    enable_sparse_recall: bool = True
+    enable_graph_recall: bool = False
+    enable_fusion: bool = True
+    enable_rerank: bool = True
+    enable_self_correction: bool = False
+
+    # ── 知识图谱（阶段 5 启用） ──
+    neo4j_enabled: bool = False
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: str = ""
+    graph_recall_weight: float = 1.0
+    graph_max_hops: int = Field(default=2, gt=0)
+
+    # ── 自修正（阶段 6 启用） ──
+    max_retry: int = Field(default=2, ge=0)
+    context_quality_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+
+    # ── 评测 ──
+    eval_set_path: Path = Path("data/eval/dataset_v1.jsonl")
+    eval_report_dir: Path = Path("data/eval/reports")
+
+    # ── 前端 ──
+    next_public_api_base_url: str = "http://localhost:8000"
+
+    def to_ablation_config(self) -> AblationConfig:
+        """导出本次运行使用的消融配置快照。
+
+        返回不可变对象，保证一次运行内开关不会被中途改动 ——
+        否则评测报告记录的「配置」与实际执行的可能不一致。
+        """
+        return AblationConfig(
+            enable_query_rewrite=self.enable_query_rewrite,
+            enable_hypothetical_document=self.enable_hypothetical_document,
+            enable_dense_recall=self.enable_dense_recall,
+            enable_sparse_recall=self.enable_sparse_recall,
+            enable_graph_recall=self.enable_graph_recall,
+            enable_fusion=self.enable_fusion,
+            enable_rerank=self.enable_rerank,
+            enable_self_correction=self.enable_self_correction,
+        )
+
+    def apply_huggingface_env(self) -> None:
+        """把模型相关的配置写入进程环境变量。
+
+        必须在 import transformers / FlagEmbedding **之前**调用，
+        因为这些库在导入时就会读取环境变量决定是否联网。
+
+        为什么不用 settings 直接传给模型加载函数：`HF_HUB_OFFLINE` 只被
+        `huggingface_hub` 内部读取，没有函数参数可以覆盖它。
+        """
+        os.environ["HF_HOME"] = str(self.hf_home)
+        if self.hf_hub_offline:
+            os.environ["HF_HUB_OFFLINE"] = "1"
+            os.environ["TRANSFORMERS_OFFLINE"] = "1"
+        else:
+            os.environ.pop("HF_HUB_OFFLINE", None)
+            os.environ.pop("TRANSFORMERS_OFFLINE", None)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """获取配置单例。
+
+    用 `lru_cache` 而非模块级全局变量：延迟到首次调用才读 `.env`，
+    使测试可以在导入后修改环境变量再取配置。缓存保证全进程只解析一次。
+
+    Returns:
+        配置实例。
+    """
+    return Settings()
+
+
+def reset_settings_cache() -> None:
+    """清除配置缓存。
+
+    仅供测试使用：修改环境变量后需要重新读取配置时调用。
+    """
+    get_settings.cache_clear()

@@ -1,0 +1,71 @@
+import { defineConfig } from 'vitepress'
+
+/**
+ * 文档站配置。
+ *
+ * 设计要点：
+ * - 侧边栏按「读者目的」分组，而不是按代码目录：新人想跑起来看快速启动，
+ *   想改代码看源码阅读。按目录分组会让读者自己去猜该看哪个。
+ * - 不用 VitePress 的本地搜索插件之外的依赖：本地搜索基于构建产物索引，
+ *   无需额外服务，对个人项目的部署成本最低。
+ */
+export default defineConfig({
+  lang: 'zh-CN',
+  title: '掌柜智库',
+  description: '面向企业 IT 设备说明书的 RAG 知识库',
+  cleanUrls: true,
+  lastUpdated: true,
+
+  themeConfig: {
+    nav: [
+      { text: '快速启动', link: '/guide/quick-start' },
+      { text: '架构', link: '/architecture/overview' },
+      { text: '源码阅读', link: '/source/reading-path' }
+    ],
+
+    sidebar: {
+      '/guide/': [
+        {
+          text: '开始使用',
+          items: [
+            { text: '快速启动', link: '/guide/quick-start' },
+            { text: '环境准备', link: '/guide/prerequisites' }
+          ]
+        }
+      ],
+      '/architecture/': [
+        {
+          text: '架构说明',
+          items: [
+            { text: '总览', link: '/architecture/overview' },
+            { text: '元数据设计', link: '/architecture/metadata' }
+          ]
+        }
+      ],
+      '/source/': [
+        {
+          text: '源码阅读指引',
+          items: [
+            { text: '推荐阅读顺序', link: '/source/reading-path' },
+            { text: '领域模型', link: '/source/core' }
+          ]
+        }
+      ]
+    },
+
+    search: {
+      provider: 'local'
+    },
+
+    outline: { label: '本页目录', level: [2, 3] },
+    docFooter: { prev: '上一篇', next: '下一篇' },
+    returnToTopLabel: '回到顶部',
+    darkModeSwitchLabel: '主题',
+    sidebarMenuLabel: '目录',
+
+    footer: {
+      message: '学习型项目，用于理解 RAG 全链路',
+      copyright: '仅供学习交流'
+    }
+  }
+})

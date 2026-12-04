@@ -1,0 +1,109 @@
+# ──────────────────────────────────────────────────────────────
+# 仅基础设施（本地开发用）
+#
+# 用途：本地用 `uv run` 跑后端时，只需要 Milvus 及其依赖。
+#       全栈容器化编排在 docker-compose.yml（阶段 8 提供）。
+#
+# 版本来源：基于 Milvus 官方 standalone 编排改造
+#   https://github.com/milvus-io/milvus/blob/v3.0.7/deployments/docker/standalone/docker-compose.yml
+#   etcd 与 minio 的版本由官方锁定，自行拼版本极易出现协议不兼容，
+#   因此这里不做改动，只把数据卷改成命名卷并补全健康检查。
+#
+# 启动顺序：etcd 与 minio 都健康后才启动 milvus。
+#   用 condition: service_healthy 而非单纯 depends_on，
+#   否则 milvus 会在依赖尚未就绪时启动并反复重启。
+# ──────────────────────────────────────────────────────────────
+
+name: shopkeeper-brain-infra
+
+services:
+  etcd:
+    container_name: shopkeeper-brain-etcd
+    image: quay.io/coreos/etcd:v3.5.25
+    environment:
+      # 自动压缩 revision 历史，防止 etcd 数据无限膨胀
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    command: >
+      etcd
+      -advertise-client-urls=http://etcd:2379
+      -listen-client-urls=http://0.0.0.0:2379
+      --data-dir=/etcd
+    volumes:
+      - etcd-data:/etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - infra
+
+  minio:
+    container_name: shopkeeper-brain-minio
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
+    environment:
+      # 仅用于本地开发。生产环境必须改成强口令并通过密钥管理注入。
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+    command: minio server /minio_data --console-address ":9001"
+    ports:
+      # 9001 是 Web 控制台，便于直接查看 Milvus 的对象存储状态
+      - "9001:9001"
+    volumes:
+      - minio-data:/minio_data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - infra
+
+  milvus:
+    container_name: shopkeeper-brain-milvus
+    image: milvusdb/milvus:v3.0.7
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      # Milvus 官方要求的 seccomp 配置，去掉会导致启动失败
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+    ports:
+      # 19530 是 gRPC 端口，pymilvus 通过它通信
+      - "19530:19530"
+      # 9091 是健康检查与指标端口
+      - "9091:9091"
+    volumes:
+      - milvus-data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      timeout: 20s
+      retries: 5
+      # 首次启动要初始化元数据，90 秒内报红属正常现象
+      start_period: 90s
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - infra
+
+volumes:
+  etcd-data:
+  minio-data:
+  milvus-data:
+
+networks:
+  infra:
+    driver: bridge

@@ -1,0 +1,70 @@
+"""存储层工厂。
+
+职责：按配置产出存储实现实例，是「配置 → 实现」的唯一决策点。
+
+在分层中的位置：能力层 storage 的装配点。编排层通过工厂拿到实现，
+不直接 import 具体类。
+
+设计要点：
+- 工厂是唯一知道「配置项对应哪个实现」的地方。业务代码只拿到接口，
+  因此新增实现在这里加一个分支即可，不会波及调用方。
+- 返回值用 `lru_cache` 缓存：图数据库连接应复用而不是每次查询重建。
+  缓存的 key 是配置值而非无参，这样测试里改配置后能拿到不同实例。
+- 阶段 5 接入 Neo4j 时，本文件的 `_build_graph_store` 增加一个分支即可，
+  其余代码零修改。
+"""
+
+from functools import lru_cache
+
+from shopkeeper_brain.config.settings import Settings, get_settings
+from shopkeeper_brain.exceptions import ConfigError
+from shopkeeper_brain.storage.graph_base import BaseGraphStore
+from shopkeeper_brain.storage.null_graph_store import NullGraphStore
+
+
+@lru_cache(maxsize=4)
+def _build_graph_store(neo4j_enabled: bool, neo4j_uri: str) -> BaseGraphStore:
+    """按配置构造图存储实例。
+
+    参数直接取配置的原始值而不是整个 `Settings` 对象，是为了让缓存 key
+    明确可控 —— 传 Settings 会因对象不可哈希而无法缓存，
+    传可变对象则可能因内部字段变化导致缓存失效判断错误。
+
+    Args:
+        neo4j_enabled: 是否启用 Neo4j。
+        neo4j_uri: Neo4j 连接地址（仅启用时使用）。
+
+    Returns:
+        图存储实现。
+
+    Raises:
+        ConfigError: 启用了 Neo4j 但当前阶段尚未提供实现。
+    """
+    if not neo4j_enabled:
+        return NullGraphStore()
+
+    # TODO(阶段 5): 返回 Neo4jGraphStore(uri=neo4j_uri, ...)。
+    #   当前显式报错而非回退到空实现，是因为「配了 NEO4J_ENABLED=true
+    #   却静默走空实现」会让图谱召回看起来毫无效果，极难排查。
+    raise ConfigError(
+        "NEO4J_ENABLED=true 但 Neo4j 实现尚未接入（阶段 5 提供）。"
+        "请先设为 false，或等待阶段 5 的实现。"
+    )
+
+
+def get_graph_store(settings: Settings | None = None) -> BaseGraphStore:
+    """获取图存储实例。
+
+    Args:
+        settings: 配置。省略时使用全局单例。
+
+    Returns:
+        阶段 1~4 恒为 `NullGraphStore`。
+    """
+    resolved = settings or get_settings()
+    return _build_graph_store(resolved.neo4j_enabled, resolved.neo4j_uri)
+
+
+def reset_graph_store_cache() -> None:
+    """清除图存储缓存。仅供测试使用。"""
+    _build_graph_store.cache_clear()

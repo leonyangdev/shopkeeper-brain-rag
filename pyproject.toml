@@ -1,0 +1,68 @@
+[project]
+name = "shopkeeper-brain"
+version = "0.1.0"
+description = "掌柜智库：面向企业 IT 设备说明书的 RAG 知识库"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16,<3",
+    "structlog>=26.1,<27",
+    # 文档 ID 算法需要逐页提取文本，且阶段 1 的解析主路径就是它
+    "pymupdf>=2.2,<3",
+    # 向量库客户端。阶段 0 就要用它验证 Milvus 是否支持稀疏向量，
+    # 这项能力若不成立，整个「一个模型两路召回」的架构都要改。
+    "pymilvus>=3.0,<4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "ruff>=0.17,<0.18",
+    # 模型校验脚本需要，阶段 1 的索引流水线同样依赖
+    "flagembedding>=1.4,<2",
+    "torch>=2.15,<3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/shopkeeper_brain"]
+
+[tool.uv]
+package = true
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+# 选型说明：E/F 是基础正确性，I 统一 import 顺序，UP 强制现代语法，
+# B 拦截常见陷阱（如可变默认参数），SIM 消除冗余写法，RUF 是 ruff 自身规则。
+# 学习型项目不希望规则噪音淹没真正的设计讨论，因此不引入全部规则集。
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = [
+    # 行宽交给 formatter 处理，lint 不重复报警
+    "E501",
+    # RUF001/002/003 会把中文全角标点（，。：（））判为「有歧义字符」。
+    # 本项目规定注释与 docstring 一律用中文，中文标点才是正确写法，
+    # 因此这三条规则与项目规范冲突，必须关闭。
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["shopkeeper_brain"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q --strict-markers"
+markers = [
+    "slow: 需要加载模型或外部服务的慢测试",
+    "integration: 需要 Docker 基础设施的集成测试",
+]

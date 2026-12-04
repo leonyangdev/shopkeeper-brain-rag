@@ -1,0 +1,56 @@
+# 架构总览
+
+## 分层
+
+```
+接入层  api/            FastAPI 路由、Schema、依赖注入
+编排层  pipeline/       IndexingPipeline · RAGPipeline
+能力层  parsing · chunking · embedding · storage · retrieval
+        rerank · query · generation · knowledge_graph
+领域层  core/           Document · Chunk · RetrievedChunk · Answer
+基础层  config/ · utils/
+```
+
+**依赖只允许向下**。能力层之间不得互相 import —— 例如 `retrieval` 不能
+直接 import `embedding` 的具体实现，只能由 `pipeline` 把 embedder 注入进去。
+这条约束让每个能力层都可以独立单测，也让替换实现不影响邻居。
+
+## 两条流水线
+
+### Indexing Pipeline（写路径）
+
+```
+PDF → 解析 → 切片 → 向量化（稠密 + 稀疏） → 入库
+                                  └→ 实体抽取 → 图谱（阶段 5）
+```
+
+### Retrieval & Generation Pipeline（读路径）
+
+```
+提问 → 查询改写 → 多路召回 → 融合 → 精排 → 生成 → 答案 + 引用
+                            └→ 图谱增强（阶段 5）
+                            └→ 自修正回环（阶段 6）
+```
+
+## 为什么一个模型出两路向量
+
+BGE-M3 一次前向同时输出稠密（1024 维）与稀疏（250002 维词表上的 lexical
+weight）。稠密负责语义相近（「机器不转了」匹配「设备无法启动」），稀疏负责
+精确命中（型号、故障码、规格数值）。两者量纲完全不同，因此融合必须用只看
+排名的 RRF，而不是加权求和。
+
+## 预留的设计
+
+知识图谱不是「以后再加」，而是从阶段 1 就把接口、字段与配置准备好：
+
+| 预留项 | 形态 |
+|---|---|
+| 图谱存储 | `BaseGraphStore` 接口 + `NullGraphStore` 空实现 |
+| 实体抽取 | `BaseEntityExtractor` 接口 + `NullEntityExtractor` 空实现 |
+| 切片字段 | `entity_ids`、`parent_chunk_id`、`chunk_level` 建表即存在 |
+| 召回结果 | `RetrievedChunk.graph_paths` 默认 None |
+| 召回来源 | `RecallSource.GRAPH` 已定义 |
+| 配置 | `neo4j_*`、`graph_*` 默认关闭 |
+
+用空对象而不是 `if settings.neo4j_enabled`，是因为条件判断会散落在每个
+调用点，且几乎不会被测试覆盖；空对象把差异收敛在工厂一处。

@@ -92,7 +92,7 @@
     {
       "label": "文档: 启动 VitePress",
       "type": "shell",
-      "command": "npm run docs:dev",
+      "command": "pnpm run docs:dev",
       "options": { "cwd": "${workspaceFolder}/docs" },
       "isBackground": true,
       "problemMatcher": [],
@@ -101,7 +101,7 @@
     {
       "label": "文档: 构建站点",
       "type": "shell",
-      "command": "npm run docs:build",
+      "command": "pnpm run docs:build",
       "options": { "cwd": "${workspaceFolder}/docs" },
       "problemMatcher": [],
       "presentation": { "group": "docs", "reveal": "always", "panel": "dedicated" }
@@ -191,7 +191,7 @@
     {
       "label": "环境: 安装文档依赖",
       "type": "shell",
-      "command": "npm install",
+      "command": "pnpm install",
       "options": { "cwd": "${workspaceFolder}/docs" },
       "problemMatcher": []
     },
@@ -199,6 +199,20 @@
       "label": "环境: 检查本地模型",
       "type": "shell",
       "command": "uv run python scripts/check_models.py",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "环境: 检查 Milvus（含稀疏向量支持）",
+      "type": "shell",
+      "command": "uv run python scripts/check_milvus.py",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "评测: 校验文档 ID 与评测集一致",
+      "type": "shell",
+      "command": "uv run python scripts/verify_eval_doc_ids.py",
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": []
     }
