@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     hf_hub_offline: bool = True
     embedding_device: str = "auto"
     embedding_batch_size: int = Field(default=8, gt=0)
+    # 单条文本的最大 token 数。chunk_size=500 汉字，1024 足够覆盖且不会像
+    # 8192 那样让 batch 显存/内存暴涨。换更长的块时必须同步调大。
+    embedding_max_length: int = Field(default=1024, gt=0)
 
     # ── Milvus ──
     milvus_uri: str = "http://localhost:19530"
@@ -71,7 +74,18 @@ class Settings(BaseSettings):
     raw_docs_dir: Path = Path("data/raw")
     parsed_dir: Path = Path("data/parsed")
     parser_strategy: str = "auto"
-    ocr_engine: str = "mineru"
+    # 默认 RapidOCR：随依赖安装、开箱可用。MinerU 表格还原更强，但需单独安装，
+    # 安装后把这里改成 mineru 即可，工厂会自动切换。
+    ocr_engine: str = "rapidocr"
+    # 关闭后扫描件会被跳过而不是失败，用于「只重建文字层部分」的快速迭代。
+    ocr_enabled: bool = True
+    # 200 DPI 是扫描件 OCR 的常用折中：小字识别率够用，耗时可控。
+    ocr_dpi: int = Field(default=200, ge=72, le=600)
+    # 置信度低于该值的文本框直接丢弃，减少 OCR 噪声进入检索语料。
+    ocr_min_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    # ── 多租户（预留，阶段 1 恒为 default） ──
+    default_tenant_id: str = "default"
 
     # ── 切片 ──
     chunk_size: int = Field(default=500, gt=0)

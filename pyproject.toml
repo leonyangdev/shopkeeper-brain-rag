@@ -13,15 +13,20 @@ dependencies = [
     # 向量库客户端。阶段 0 就要用它验证 Milvus 是否支持稀疏向量，
     # 这项能力若不成立，整个「一个模型两路召回」的架构都要改。
     "pymilvus>=3.0,<4",
+    # 扫描件 OCR。选 RapidOCR 而非 MinerU：模型随包分发、纯 CPU 可跑，
+    # 是阶段 1「8 份扫描件稳定入库」的最小充分依赖。MinerU 作为可选适配器，
+    # 需要时再单独安装。
+    "rapidocr-onnxruntime>=1.4,<2",
+    # BGE-M3 需要 FlagEmbedding 才能同时输出稠密与稀疏向量
+    "flagembedding>=1.4,<2",
+    # 本地推理运行时（MPS / CPU）
+    "torch>=2.15,<3",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=9.2,<10",
     "ruff>=0.17,<0.18",
-    # 模型校验脚本需要，阶段 1 的索引流水线同样依赖
-    "flagembedding>=1.4,<2",
-    "torch>=2.15,<3",
 ]
 
 [build-system]
