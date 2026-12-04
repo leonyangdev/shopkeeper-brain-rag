@@ -140,12 +140,14 @@ services:
       # 与本地 `pnpm run docs:dev` 用同一个端口，避免两种启动方式记两套地址
       - "5173:5173"
     volumes:
-      # 源码 bind mount，改 markdown 即时生效
-      - ./docs:/app
+      # 挂整个仓库而不是只挂 docs：VitePress 的 lastUpdated 要执行 git log，
+      # 需要向上找到仓库根的 .git。只挂 docs 的话容器里没有 .git，
+      # 渲染每个页面都会报 spawn git ENOENT。
+      - .:/workspace
       # 用命名卷挂住 node_modules：宿主机的依赖是 macOS 二进制，
       # 直接挂进 Linux 容器会让 esbuild 找不到匹配的平台包。
       # 首次创建时 Docker 会用镜像里的内容填充这个空卷。
-      - docs-node_modules:/app/node_modules
+      - docs-node_modules:/workspace/docs/node_modules
     environment:
       # macOS 的 bind mount 不产生 inotify 事件，Vite 收不到文件变化。
       # 打开轮询才能改完自动刷新；纯本地运行时不需要这一项。
