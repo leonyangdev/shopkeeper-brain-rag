@@ -14,33 +14,13 @@
 """
 
 import sys
-from pathlib import Path
 
 from shopkeeper_brain.config.constants import EMBEDDING_DIM, SPARSE_VOCAB_SIZE
 from shopkeeper_brain.config.settings import get_settings
 from shopkeeper_brain.utils.logging import configure_logging, get_logger
+from shopkeeper_brain.utils.model_cache import find_local_snapshot
 
 logger = get_logger(__name__)
-
-
-def _find_local_snapshot(model_id: str, hf_home: Path) -> Path | None:
-    """在 HuggingFace 缓存中定位模型快照目录。
-
-    不直接依赖 `huggingface_hub` 的 API，是因为不同版本返回的路径结构
-    略有差异，而缓存目录布局本身是稳定的。
-
-    Args:
-        model_id: 形如 `BAAI/bge-m3`。
-        hf_home: HuggingFace 缓存根目录。
-
-    Returns:
-        快照目录；未找到返回 None。
-    """
-    repo_dir = hf_home / "hub" / f"models--{model_id.replace('/', '--')}" / "snapshots"
-    if not repo_dir.is_dir():
-        return None
-    snapshots = sorted(p for p in repo_dir.iterdir() if p.is_dir())
-    return snapshots[-1] if snapshots else None
 
 
 def _resolve_device() -> str:
@@ -96,7 +76,7 @@ def check_embedding_model() -> bool:
         True 表示校验通过。
     """
     settings = get_settings()
-    snapshot = _find_local_snapshot(settings.embedding_model, settings.hf_home)
+    snapshot = find_local_snapshot(settings.embedding_model, settings.hf_home)
     if snapshot is None:
         logger.error(
             "未在本地缓存中找到模型",
@@ -174,7 +154,7 @@ def check_reranker_model() -> bool:
         True 表示校验通过。
     """
     settings = get_settings()
-    snapshot = _find_local_snapshot(settings.reranker_model, settings.hf_home)
+    snapshot = find_local_snapshot(settings.reranker_model, settings.hf_home)
     if snapshot is None:
         logger.error(
             "未在本地缓存中找到重排序模型",

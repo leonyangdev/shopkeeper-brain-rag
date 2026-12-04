@@ -36,6 +36,10 @@ class ParsingError(ShopkeeperBrainError):
     """
 
 
+class EmbeddingError(ShopkeeperBrainError):
+    """向量化失败（模型缺失、显存不足、推理异常）。"""
+
+
 class StorageError(ShopkeeperBrainError):
     """存储层错误（Milvus / Neo4j 连接、写入、查询失败）。"""
 
