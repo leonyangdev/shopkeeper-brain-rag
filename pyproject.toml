@@ -66,3 +66,10 @@ markers = [
     "slow: 需要加载模型或外部服务的慢测试",
     "integration: 需要 Docker 基础设施的集成测试",
 ]
+# PyMuPDF 由 SWIG 生成绑定，在 Python 3.12 上首次 import 时会触发
+# 「builtin type SwigPyPacked has no __module__ attribute」一类告警。
+# 问题出在 C 扩展与 CPython 的交互，项目侧无法修复；放任不管会让真正的
+# 告警淹没在噪声里，因此按消息前缀过滤，范围限定到 DeprecationWarning。
+filterwarnings = [
+    "ignore:builtin type (SwigPy|swigvarlink).* has no __module__ attribute:DeprecationWarning",
+]
