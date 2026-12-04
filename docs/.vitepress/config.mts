@@ -16,6 +16,11 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
 
+  // 文档里会写本地服务地址（Attu 8001、后端 8000 等）给读者点。
+  // VitePress 默认把这类 http://localhost 链接当内部链接做可达性检查，
+  // 构建时必然连不上，因此按前缀放行。
+  ignoreDeadLinks: [/^https?:\/\/localhost/],
+
   themeConfig: {
     nav: [
       { text: '快速启动', link: '/guide/quick-start' },

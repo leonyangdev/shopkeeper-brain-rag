@@ -12,7 +12,7 @@ help: ## 列出可用命令
 install: ## 安装依赖
 	uv sync
 
-infra-up: ## 启动基础设施（Milvus + etcd + minio）
+infra-up: ## 启动基础设施（Milvus + etcd + minio + Attu）
 	docker compose -f docker-compose.infra.yml up -d
 
 infra-down: ## 停止基础设施
