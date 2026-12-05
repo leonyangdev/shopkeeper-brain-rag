@@ -29,7 +29,7 @@ export default defineConfig({
     nav: [
       { text: '快速启动', link: '/guide/quick-start' },
       { text: '架构', link: '/architecture/overview' },
-      { text: '阶段', link: '/phases/phase-1' },
+      { text: '阶段', link: '/phases/phase-2' },
       { text: '源码阅读', link: '/source/reading-path' }
     ],
 
@@ -57,7 +57,8 @@ export default defineConfig({
         {
           text: '阶段记录',
           items: [
-            { text: '阶段 1 · 索引流水线', link: '/phases/phase-1' }
+            { text: '阶段 1 · 索引流水线', link: '/phases/phase-1' },
+            { text: '阶段 2 · 问答闭环与基线', link: '/phases/phase-2' }
           ]
         }
       ],

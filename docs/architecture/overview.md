@@ -17,7 +17,9 @@
 
 > 阶段 0 落地 `core/`、`config/`、`utils/` 与空对象实现；阶段 1 落地
 > `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与
-> `pipeline/indexing.py`。检索、精排、生成随阶段 2~6 补齐。
+> `pipeline/indexing.py`；阶段 2 落地 `retrieval/`（稠密）、`generation/`、
+> `knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`。
+> 融合、精排、查询理解随阶段 3~6 补齐。
 > 索引链路细节见 [Indexing Pipeline](/architecture/indexing)。
 
 ## 两条流水线

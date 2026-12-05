@@ -10,11 +10,17 @@
 
 **阶段 1 · Indexing Pipeline —— 已完成。**
 
-已交付：`uv` 工程（Python 3.12 + ruff + pytest）、Milvus 基础设施编排、`core/` 领域模型与 8 个消融开关、Graph 空对象预留、完整索引链路（PyMuPDF + RapidOCR 解析、标题感知切分、BGE-M3 向量化、Milvus 写入）、VitePress 文档站、`Makefile` 与 `.vscode` 一键启动。
+**阶段 2 · 最小问答闭环与检索基线 —— 已完成。**
+
+阶段 1 交付：`uv` 工程（Python 3.12 + ruff + pytest）、Milvus 基础设施编排、`core/` 领域模型与 8 个消融开关、Graph 空对象预留、完整索引链路（PyMuPDF + RapidOCR 解析、标题感知切分、BGE-M3 向量化、Milvus 写入）、VitePress 文档站、`Makefile` 与 `.vscode` 一键启动。
 
 阶段 1 实测：45 份 PDF → 38 份合并文档（6 组同内容多型号）→ 1497 个切片；8 份扫描件全部 OCR 成功并缓存；索引 doc_id 与评测集 38/38 对齐；schema 含 30 个字段（`entity_ids` / `sparse_vector` 等预留就位）；型号过滤与软删除过滤验证通过；79 项单元测试 + 4 项 Milvus 集成测试通过；`ruff check` 零告警。
 
-下一步：阶段 2 · Retrieval Pipeline（稠密基线 → 稀疏 → RRF → 精排的单一变量消融）。
+阶段 2 交付：稠密召回 + N 路注册表、litellm 生成客户端、带引用与拒答的答案生成、图谱增强空对象、`RAGPipeline`、80 题检索指标（Recall@k / MRR / HitRate）、黄金 chunk pooling 标注、命令行问答与评测脚本。
+
+阶段 2 实测：80 题完成 chunk 映射（67 题计分，q068 记录为图片覆盖缺口）；稠密基线 Recall@5 **0.4279**、MRR@10 **0.3366**、HitRate@5 **0.5075**，P95 检索延迟 **61.7ms**；dev 20 题生成质量 **15/20 正确**（12 条作答 + 3 条正确拒答）；`out_of_scope` 全部拒答；`RAGState.graph_context` 预留字段默认为空。
+
+下一步：阶段 3 · 稀疏召回 + RRF 融合 + BGE 精排的单一变量消融。
 
 ## 快速开始
 
@@ -89,7 +95,30 @@ src/shopkeeper_brain/
 └── utils/           日志、哈希、文本工具
 ```
 
-阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；检索、精排、生成、API 随阶段 2~4 落地。
+阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；融合、精排、查询理解、API 随阶段 3~4 落地。
+
+## 阶段 2 常用命令
+
+评测数据有生成顺序：**标注 → 检索基线 →（可选）生成判定**，跳步会直接报错。
+
+```bash
+# 端到端问答（答案 + 页码引用）
+uv run python scripts/query.py "在 CB304n 的管理页面，怎么把现在的配置另存成文件？"
+
+# 1. 生成黄金 chunk 标注（零 LLM 成本；产物 retrieval_set.jsonl）
+uv run python scripts/annotate_eval_set.py
+
+# 2. 生成稠密基线报告（依赖上一步的 retrieval_set.jsonl）
+uv run python scripts/eval_retrieval.py \
+  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
+  --output data/eval/reports/baseline_phase2.json
+
+# 3. 生成质量人工判定辅助（可选；会调用云端 LLM 并产生费用）
+uv run python scripts/eval_generation.py --split dev \
+  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction
+```
+
+`data/eval/` 下有两类文件，删除前务必区分：`dataset_v1.jsonl`（题目母本）与 `annotation/known_gaps.json`（人工复核结论）是**手工资产，脚本无法重建**；其余 `retrieval_set.jsonl`、`annotation/pooling_audit.jsonl`、`reports/*.json`、`generation/*` 都是生成物，可删后按上面顺序重跑。完整重建步骤、前置条件与常见报错见 [data/eval/README.md](data/eval/README.md#删除后如何重建按顺序执行)。
 
 ## 术语
 

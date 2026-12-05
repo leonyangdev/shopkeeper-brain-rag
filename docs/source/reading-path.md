@@ -2,10 +2,11 @@
 
 按数据流方向读，每一层只看它依赖的下一层，不会遇到「还没读到就用了」的情况。
 
-> 下表是**完整链路落地后的阅读顺序**。阶段 1 已完成第 1~7 层中的
-> `core/`、`config/`、`utils/`、`parsing/`、`chunking/`、`embedding/`、
-> `storage/`（Milvus）以及 `pipeline/indexing.py`；检索、精排、生成、
-> API 随阶段 2~4 补齐，顺序不变。
+> 下表是**完整链路落地后的阅读顺序**。阶段 1 已完成 `core/`、`config/`、
+> `utils/`、`parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）以及
+> `pipeline/indexing.py`；阶段 2 已完成 `retrieval/dense.py`、
+> `retrieval/registry.py`、`generation/`、`pipeline/rag.py` 与
+> `evaluation/`。精排、API 随阶段 3~4 补齐，顺序不变。
 
 | 顺序 | 模块 | 先看哪个文件 | 要回答的问题 |
 |---|---|---|---|
@@ -17,11 +18,12 @@
 | 6 | `embedding/` | `bge_m3_embedder.py` | 一个模型怎么同时出两路向量？为什么要传本地快照路径？ |
 | 7 | `storage/` | `milvus_store.py` | schema 为什么一次建齐？软删除与租户过滤为什么在存储层兜底？ |
 | 8 | `pipeline/` | `indexing.py` | 文档 ID 怎么决定合并？为什么先删后写？ |
-| 9 | `retrieval/` | `dense.py` → `fusion/reciprocal_rank_fusion.py` | 为什么用 RRF 而不是加权求和？ |
+| 9 | `retrieval/` | `dense.py` → `registry.py` | 单路召回怎么做到可扩展成 N 路？ |
 | 10 | `rerank/` | `bge_reranker.py` | 精排为什么必要？代价是什么？ |
-| 11 | `generation/` | `prompts.py` → `generator.py` | 引用与拒答怎么实现？ |
-| 12 | `pipeline/` | `rag.py` | 各个能力怎么被串起来？ |
-| 13 | `api/` | `app.py` → `stream/` | 怎么变成 HTTP 服务？ |
+| 11 | `generation/` | `prompts.py` → `generator.py` → `citation.py` | 引用与拒答怎么实现？ |
+| 12 | `pipeline/` | `rag.py` | 各个能力怎么被串起来？开关在哪里生效？ |
+| 13 | `evaluation/` | `retrieval_metrics.py` → `report.py` | 为什么指标要按维度拆？配置指纹有什么用？ |
+| 14 | `api/` | `app.py` → `stream/` | 怎么变成 HTTP 服务？ |
 
 ## 每章配一个动手练习
 
