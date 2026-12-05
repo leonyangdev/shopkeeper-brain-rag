@@ -13,10 +13,107 @@
 
 ## 文件
 
-- [dataset_v1.jsonl](dataset_v1.jsonl) 是检索和生成共用的 80 题入口。
+- [retrieval_set.jsonl](retrieval_set.jsonl) 是阶段 2 起的检索评测入口：在 `dataset_v1` 基础上补齐 `expected_chunk_ids`，并带上 `chunk_annotation_status`。**脚本生成，可删后重建。**
+- [dataset_v1.jsonl](dataset_v1.jsonl) 是阶段 1 的题目母本，保留题面、参考答案、`expected_evidence` 与来源文件；题目内容不再原地修改。**手工资产，删掉后脚本无法重建，只能从 git 取回。**
+- [annotation/pooling_audit.jsonl](annotation/pooling_audit.jsonl) 是黄金 chunk 的标注审计：每题的证据定位候选、重合度分数与 top-20 覆盖率。脚本生成，与 `retrieval_set.jsonl` 同一次运行写出。
+- [annotation/known_gaps.json](annotation/known_gaps.json) 记录人工确认「证据只在图片里、当前索引覆盖不到」的题号。**手工维护，不要随生成物一起删除**；重跑标注脚本会读取它，避免把缺口重新标成黄金 chunk。
 - [questions_draft.jsonl](questions_draft.jsonl) 是阶段 1 的题目草稿导出：从 `dataset_v1` 抽出题面、维度、难度、参考答案要点、来源文件与 `expected_doc_ids`，并标注 `chunk_annotation_status=pending_index`。它不替代 `dataset_v1`，只是给检索标注流程一个扁平输入。
 - [candidates.jsonl](candidates.jsonl) 保留全部 120 道候选及筛选记录。入选记录的 `selected_id` 对应评测集题号。
 - [dataset_generation_report.json](reports/dataset_generation_report.json) 记录语料哈希、文件覆盖、各类题量和校验状态。
+- [baseline_phase2.json](reports/baseline_phase2.json) 是阶段 2 稠密基线报告，含完整开关快照、`config_fingerprint`、分维度指标与延迟。**脚本生成，可删后重建。**
+
+## 删除后如何重建（按顺序执行）
+
+先分清哪些能删、哪些不能删 —— 删错第二类，脚本救不回来：
+
+| 文件 | 性质 | 删掉后 |
+| --- | --- | --- |
+| `dataset_v1.jsonl` | **手工资产（题目母本）** | 脚本无法恢复，只能从 git 取回 |
+| `annotation/known_gaps.json` | **手工资产（人工复核结论）** | 可手工重建；缺失会让 q068 被误标成黄金 |
+| `retrieval_set.jsonl` | 生成物 | 重跑 `annotate_eval_set.py` |
+| `annotation/pooling_audit.jsonl` | 生成物 | 同一次 `annotate_eval_set.py` 一起写出 |
+| `reports/baseline_phase2.json` | 生成物 | 重跑 `eval_retrieval.py` |
+| `generation/*.jsonl`、`generation/*.md` | 生成物（花 LLM 费用） | 重跑 `eval_generation.py`，会真实调用云端 API |
+
+前置条件（缺任何一项都会在中途失败）：
+
+1. Milvus 已启动：`docker compose -f docker-compose.infra.yml up -d`，`ps` 等到 `healthy`。
+2. 索引已灌入：collection 存在且约 1497 条切片。没有就先 `uv run python scripts/ingest.py data/raw --recreate`。
+3. 本地 BGE-M3 可用：`uv run python scripts/check_models.py`。
+4. `.env` 中 `EVAL_SET_PATH=data/eval/retrieval_set.jsonl`（默认值）。
+
+按依赖顺序执行，前一步的产物是后一步的输入：
+
+```bash
+# 0）确认基础设施与索引（只在首次或重建索引后需要）
+uv run python scripts/inspect_schema.py
+# 期望：字段齐全，约 1497 条切片
+
+# 1）生成黄金 chunk 标注（零 LLM 成本，会加载本地 BGE-M3）
+uv run python scripts/annotate_eval_set.py
+# 产物：retrieval_set.jsonl + annotation/pooling_audit.jsonl
+# 期望输出：80 题，67 题有黄金 chunk；top-20 覆盖率 60/88 ≈ 68.2%
+# 只想快速重建、不想加载嵌入模型时加 --skip-retrieval-audit
+
+# 2）生成检索基线（零 LLM 成本）
+uv run python scripts/eval_retrieval.py \
+  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
+  --output data/eval/reports/baseline_phase2.json
+# 期望：整体 67 题，Recall@5 0.4279 / MRR@10 0.3366 / HitRate@5 0.5075
+
+# 3）（可选）生成质量人工判定辅助 —— 会调用云端 LLM 并产生费用，确认后再跑
+uv run python scripts/eval_generation.py --split dev \
+  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction
+```
+
+第 1 步的两个数字就是自检线：
+
+- 显示 **68 题 / 89 个黄金 chunk** → `annotation/known_gaps.json` 缺失，q068 被误标成黄金，指标会虚高。补回该文件后重跑第 1 步即可恢复 67/88。
+- 覆盖率与 68.2% 相差很多 → 索引版本变了（切片参数或语料改动），需要重新复核缺口，并同步更新下文的基线表。
+
+常见报错与处理：
+
+| 报错 | 原因 | 处理 |
+| --- | --- | --- |
+| `EvaluationError: 评测集不存在：data/eval/retrieval_set.jsonl` | 直接跑了 `eval_retrieval.py`，跳过第 1 步 | 先跑 `annotate_eval_set.py` |
+| `评测集不存在：data/eval/dataset_v1.jsonl` | 误删题目母本 | 从 git 取回，脚本无法重建 |
+| Milvus 连接失败或 collection 不存在 | 容器没起 / 没灌索引 | 回到前置条件 1、2 |
+| `eval_generation.py` 报 LLM 调用失败 | 未配置 `LLM_API_KEY` 或额度不足 | 配置 `.env`，或先跳过第 3 步 |
+
+`--mark-gap q068` 只对当次运行生效，**不会写回文件**；要让结论持久化，必须手工维护 `annotation/known_gaps.json`，格式为 `{"q068": "复核原因"}`。
+
+## 黄金 chunk 标注状态
+
+阶段 2 用「文档 ID + 页码 + 原文片段」做检索辅助标注（pooling），脚本为 `scripts/annotate_eval_set.py`。
+
+| 状态 | 题数 | 说明 |
+| --- | ---: | --- |
+| `auto_evidence_match` | 67 | 证据定位到唯一最佳切片，参与 Recall/MRR/HitRate |
+| `evidence_not_indexed` | 1（q068） | 证据只存在于图片，文本层未覆盖；不参与检索指标，报告中单独列出 |
+| `not_applicable` | 12 | `out_of_scope`，没有黄金 chunk，单独统计拒答率 |
+
+标注脚本默认每道证据只取重合度最高的一条切片。早期版本取前两名，曾把「相邻但不含答案」的段落算成黄金，导致指标虚高；这是修正后的口径。
+
+## 阶段 2 基线（仅稠密召回）
+
+命令：
+
+```bash
+uv run python scripts/eval_retrieval.py \
+  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
+  --output data/eval/reports/baseline_phase2.json
+```
+
+| 维度 | 题数 | Recall@1 | Recall@3 | Recall@5 | MRR@10 | HitRate@5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| single_hop | 32 | 0.1562 | 0.3750 | 0.4375 | 0.2888 | 0.4375 |
+| multi_hop | 16 | 0.1875 | 0.3958 | 0.4479 | 0.4969 | 0.7500 |
+| exact_code | 12 | 0.1250 | 0.1250 | 0.4583 | 0.2694 | 0.5000 |
+| table_figure | 8 | 0.2857 | 0.2857 | 0.2857 | 0.3036 | 0.2857 |
+| out_of_scope | 12 | — | — | — | — | — |
+| **整体** | **67** | **0.1716** | **0.3259** | **0.4279** | **0.3366** | **0.5075** |
+
+延迟：mean 43.4ms / p50 41.5ms / p95 61.7ms（不含首次模型加载）。
 
 ## 读取与评分
 
@@ -27,7 +124,7 @@ python3 - <<'PY'
 import json
 from pathlib import Path
 
-with Path("data/eval/dataset_v1.jsonl").open(encoding="utf-8") as source:
+with Path("data/eval/retrieval_set.jsonl").open(encoding="utf-8") as source:
     for line in source:
         row = json.loads(line)
         if row["split"] == "dev":
@@ -39,7 +136,7 @@ PY
 - **答案评分**用 `reference_answer`、`expected_facts` 和 `expected_evidence`。关键词可以换写，型号、档位、数值、单位和限制条件应一致。多跳题按 `reasoning_chain` 核对证据如何共同支持结论。图表题按表格行列或图示位置复核。
 - **拒答评分**用 `answerable=false` 计算拒答正确率。回答应说明当前资料依据不足，不能用近似型号的答案补齐。可回答题被拒答时计作答错。
 - **检索评分**先按 `file_name`、`page_no`、`heading_path` 和 `reference_text` 识别相关段落，再按 PLAN §6.3 用当前索引的 top-20 候选审核 `expected_chunk_ids`。为需要的多段证据分别确认 chunk，必要时从其他检索配置补充候选。图像证据缺失于当前索引时，记录对应的解析或索引覆盖缺口。完成映射后再跑 Recall@k、MRR 和 HitRate，拒答题单独计拒答率。
-- **索引版本**变化时重新映射 chunk，保留题号、题集版本和 PDF 证据。阶段 1 已将 45 份 PDF 索引为 1497 个切片（38 份合并文档）；`expected_chunk_ids` 仍为空，状态为 `pending_index`，需要在阶段 2 建立基线后用 top-20 候选做 pooling 标注。拒答题的证据数组为空是预期行为。
+- **索引版本**变化时重新运行 `uv run python scripts/annotate_eval_set.py` 重新映射 chunk，保留题号、题集版本和 PDF 证据。阶段 1 已将 45 份 PDF 索引为 1497 个切片（38 份合并文档）；阶段 2 完成 80 题的 chunk 映射，其中 67 题参与检索指标，q068 因证据只在图片中而记为覆盖缺口。拒答题的证据数组为空是预期行为。
 
 ## 引用和审核
 
