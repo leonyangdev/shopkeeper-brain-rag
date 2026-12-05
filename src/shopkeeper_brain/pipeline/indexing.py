@@ -31,6 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from shopkeeper_brain.chunking.base import BaseChunker
+from shopkeeper_brain.core.chunk import Chunk
 from shopkeeper_brain.core.document import DocumentMetadata, ParsedDocument
 from shopkeeper_brain.core.enums import DocumentStatus, ParseStatus
 from shopkeeper_brain.embedding.base import BaseEmbedder
@@ -41,6 +42,7 @@ from shopkeeper_brain.parsing.metadata_extractor import (
     FileMetadata,
     extract_file_metadata,
 )
+from shopkeeper_brain.pipeline.intermediate_dump import dump_json
 from shopkeeper_brain.storage.base import BaseVectorStore, ChunkRecord
 from shopkeeper_brain.utils.hashing import (
     content_hash as compute_content_hash,
@@ -176,6 +178,7 @@ class IndexingPipeline:
         tenant_id: str = "default",
         skip_scanned: bool = False,
         dry_run: bool = False,
+        intermediate_dump_dir: Path | None = None,
     ) -> None:
         """初始化。
 
@@ -188,6 +191,8 @@ class IndexingPipeline:
             tenant_id: 租户 ID。阶段 1 恒为 default。
             skip_scanned: 是否跳过扫描件（不执行 OCR）。
             dry_run: 为 True 时只解析与切片，不加载模型、不写向量库。
+            intermediate_dump_dir: 各阶段中间产物的输出根目录。为 None 时不导出。
+                仅供调试与学习，不参与索引结果。
         """
         self._parser = parser
         self._chunker = chunker
@@ -197,6 +202,7 @@ class IndexingPipeline:
         self._tenant_id = tenant_id
         self._skip_scanned = skip_scanned
         self._dry_run = dry_run
+        self._intermediate_dump_dir = intermediate_dump_dir
 
     def index_path(
         self,
@@ -345,9 +351,47 @@ class IndexingPipeline:
             doc_id=representative.doc_id,
             has_text_layer=representative.report.has_text_layer,
         )
+        dump_dir = self._dump_directory(representative)
+        self._dump_stage(
+            dump_dir,
+            "01_group.json",
+            {
+                "doc_id": representative.doc_id,
+                "representative": representative.path.name,
+                "file_count": len(ordered),
+                "files": [
+                    {
+                        "file_name": candidate.path.name,
+                        "file_hash": candidate.file_hash,
+                        "file_size": candidate.file_size,
+                        "has_text_layer": candidate.report.has_text_layer,
+                        "page_count": candidate.report.page_count,
+                        "char_count": candidate.report.char_count,
+                        "empty_page_numbers": candidate.report.empty_page_numbers,
+                        "metadata": candidate.metadata,
+                    }
+                    for candidate in ordered
+                ],
+            },
+        )
         parsed = self._parser.parse(
             representative.path,
             report=representative.report,
+        )
+        self._dump_stage(
+            dump_dir,
+            "02_parsed.json",
+            {
+                "file_name": parsed.file_name,
+                "file_hash": parsed.file_hash,
+                "parse_method": parsed.parse_method,
+                "parse_status": parsed.parse_status,
+                "page_count": parsed.page_count,
+                "char_count": parsed.char_count,
+                "page_offsets": parsed.page_offsets,
+                "pages": parsed.pages,
+                "markdown": parsed.markdown,
+            },
         )
         if parsed.char_count == 0 or not parsed.markdown.strip():
             logger.warning(
@@ -358,7 +402,9 @@ class IndexingPipeline:
             return None
 
         metadata = self._build_document_metadata(ordered, parsed)
+        self._dump_stage(dump_dir, "03_metadata.json", metadata)
         chunks = self._chunker.chunk(parsed, metadata)
+        self._dump_stage(dump_dir, "04_chunks.json", self._chunk_snapshot(chunks))
         if not chunks:
             return None
 
@@ -366,6 +412,14 @@ class IndexingPipeline:
         # 等长空结果，entity_ids 写空元组；阶段 5 换成真实实现时，
         # 这段代码与存储 schema 都不需要改。
         extractions = self._entity_extractor.extract_batch(chunks)
+        self._dump_stage(
+            dump_dir,
+            "05_extractions.json",
+            [
+                {"chunk_id": chunk.chunk_id, "result": extraction}
+                for chunk, extraction in zip(chunks, extractions, strict=True)
+            ],
+        )
         chunks = [
             replace(
                 chunk,
@@ -373,8 +427,20 @@ class IndexingPipeline:
             )
             for chunk, extraction in zip(chunks, extractions, strict=True)
         ]
+        self._dump_stage(
+            dump_dir, "06_chunks_with_entities.json", self._chunk_snapshot(chunks)
+        )
 
         if self._dry_run:
+            self._dump_stage(
+                dump_dir,
+                "07_dry_run.json",
+                {
+                    "doc_id": metadata.doc_id,
+                    "chunk_count": len(chunks),
+                    "note": "dry_run 未执行向量化与写入",
+                },
+            )
             logger.info(
                 "试运行：跳过向量化与写入",
                 doc_id=metadata.doc_id,
@@ -394,9 +460,48 @@ class IndexingPipeline:
             )
             for chunk, dense in zip(chunks, embedding.dense_vectors, strict=True)
         ]
+        self._dump_stage(
+            dump_dir,
+            "07_embedding.json",
+            {
+                "doc_id": metadata.doc_id,
+                "chunk_count": len(records),
+                "dimension": self._embedder.dimension,
+                # 只保留第一条完整向量，便于人工核对数值
+                "first_vector": {
+                    "chunk_id": records[0].chunk.chunk_id,
+                    "values": list(records[0].dense_vector),
+                },
+                "vectors": [
+                    {
+                        "chunk_id": record.chunk.chunk_id,
+                        "dimension": len(record.dense_vector),
+                        "l2_norm": round(
+                            sum(value * value for value in record.dense_vector) ** 0.5,
+                            6,
+                        ),
+                        # 保存完整 1024 维向量。数据量太大，我们先注释！
+                        # "values": list(record.dense_vector),
+                    }
+                    for record in records
+                ],
+            },
+        )
         # 先删后写：切片参数变化会产生新的 chunk 数量，不清掉旧尾部会留下孤儿。
         self._store.delete_by_document(metadata.doc_id)
         self._store.upsert(records)
+        self._dump_stage(
+            dump_dir,
+            "08_write.json",
+            {
+                "doc_id": metadata.doc_id,
+                "chunk_count": len(records),
+                "chunk_ids": [record.chunk.chunk_id for record in records],
+                "models": metadata.product_models,
+                "parse_method": parsed.parse_method,
+                "parse_status": parsed.parse_status,
+            },
+        )
         logger.info(
             "文档已写入",
             doc_id=metadata.doc_id,
@@ -406,6 +511,63 @@ class IndexingPipeline:
             method=str(parsed.parse_method),
         )
         return self._summarize(metadata, parsed, len(records), len(ordered))
+
+    def _dump_directory(self, representative: _FileCandidate) -> Path | None:
+        """计算当前文档的中间产物目录。
+
+        Args:
+            representative: 该文档组的代表文件。
+
+        Returns:
+            目录路径；未启用中间产物导出时返回 None。
+
+        目录名带文档 ID 前 12 位与代表文件名，既避免不同文档互相覆盖，
+        又方便在文件管理器里按手册名定位。
+        """
+        if self._intermediate_dump_dir is None:
+            return None
+        safe_stem = "".join(
+            char if char.isalnum() or char in "-_." else "_"
+            for char in representative.path.stem
+        ).strip("._")[:60]
+        return self._intermediate_dump_dir / (
+            f"{representative.doc_id[:12]}_{safe_stem or 'document'}"
+        )
+
+    @staticmethod
+    def _dump_stage(directory: Path | None, file_name: str, payload: object) -> None:
+        """写一个阶段的中间产物。
+
+        导出失败只告警：调试产物不应让整批索引失败，真正的存储错误由
+        `BaseVectorStore` 的实现负责抛出。
+        """
+        if directory is None:
+            return
+        try:
+            dump_json(directory / file_name, payload)
+        except (OSError, TypeError, ValueError) as error:
+            logger.warning(
+                "中间产物写入失败",
+                path=str(directory / file_name),
+                error=str(error),
+            )
+
+    @staticmethod
+    def _chunk_snapshot(chunks: list[Chunk]) -> list[dict[str, object]]:
+        """把切片整理成便于阅读的调试结构。
+
+        `Chunk` 的 `chunk_id` 是 property，直接 `asdict` 不会带出来；这里
+        显式放到顶层，避免查看 JSON 时必须逐层展开 metadata。
+        """
+        return [
+            {
+                "chunk_id": chunk.chunk_id,
+                "chunk_index": chunk.metadata.chunk_index,
+                "text": chunk.text,
+                "metadata": chunk.metadata,
+            }
+            for chunk in chunks
+        ]
 
     def _build_document_metadata(
         self,

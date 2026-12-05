@@ -1,5 +1,7 @@
 """索引入口。
 
+Data Ingestion Pipeline（数据摄取管道）
+
 职责：把语料目录中的 PDF 灌入 Milvus，供后续检索使用。
 
 在分层中的位置：脚本入口，同时充当组合根 —— 能力层的具体实现只在这里
@@ -66,6 +68,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="最多处理多少个文件（按文件名排序），用于冒烟测试",
     )
+    parser.add_argument(
+        "--dump-intermediates",
+        action="store_true",
+        help="把分组、解析、元数据、切片、抽取、向量化等中间产物写成 JSON",
+    )
+    parser.add_argument(
+        "--dump-dir",
+        type=Path,
+        default=None,
+        help="中间产物输出目录，指定时自动开启导出（默认 data/intermediates）",
+    )
     return parser.parse_args(argv)
 
 
@@ -122,12 +135,18 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parse_args(argv)
     target = args.path or settings.raw_docs_dir
+    dump_dir = args.dump_dir or (
+        settings.intermediate_dump_dir
+        if args.dump_intermediates or settings.intermediate_dump_enabled
+        else None
+    )
     logger.info(
         "开始索引",
         path=str(target),
         recreate=args.recreate,
         dry_run=args.dry_run,
         ocr=not args.no_ocr,
+        intermediate_dump=str(dump_dir) if dump_dir else None,
     )
 
     pipeline = IndexingPipeline(
@@ -139,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         tenant_id=settings.default_tenant_id,
         skip_scanned=args.no_ocr,
         dry_run=args.dry_run,
+        intermediate_dump_dir=dump_dir,
     )
     report = pipeline.index_path(
         target,

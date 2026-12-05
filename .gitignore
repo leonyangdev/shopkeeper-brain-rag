@@ -6,6 +6,7 @@ data/raw/
 data/parsed/
 data/uploads/
 data/cache/
+data/intermediates/
 
 # ──────────────────────────────────────────────────────────────
 # Python

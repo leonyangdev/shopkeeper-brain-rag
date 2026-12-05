@@ -713,6 +713,42 @@ uv run python scripts/ingest.py data/raw --no-ocr
 uv run python scripts/ingest.py data/raw --limit 5
 ```
 
+### 11.1 查看各阶段中间产物
+
+想逐阶段核对「分组结果、解析结果、元数据、切片、实体抽取、向量化」时，加
+`--dump-intermediates`：
+
+```bash
+# 只解析一篇，输出到 data/intermediates/
+uv run python scripts/ingest.py data/raw --limit 1 --dump-intermediates
+
+# 自定义目录
+uv run python scripts/ingest.py data/raw --limit 1 --dump-dir /tmp/rag-debug
+```
+
+每份文档一个目录，目录名由 `doc_id` 前 12 位与代表文件名组成：
+
+```text
+data/intermediates/83b318be-c28_Aolynk_CB304n_Cable网桥_用户手册/
+├── 01_group.json                  # _group_by_document 的分组结果
+├── 02_parsed.json                 # ParsedDocument：逐页文本、markdown、page_offsets
+├── 03_metadata.json               # 合并后的 DocumentMetadata
+├── 04_chunks.json                 # 切片结果（text + 完整 metadata）
+├── 05_extractions.json            # 每个 chunk 的实体/关系抽取结果
+├── 06_chunks_with_entities.json   # 回写 entity_ids 后的最终切片
+├── 07_embedding.json              # 每个 chunk 的向量维度与 L2 范数（不存完整向量）
+└── 08_write.json                  # 实际写入 Milvus 的 chunk_id 清单
+```
+
+`dry_run` 模式不会执行向量化与写入，因此只有 `01`~`06`，并额外写
+`07_dry_run.json` 记录本次试运行的切片数。阶段 1 的 `entity_ids` 为空数组，
+这是 `NullEntityExtractor` 的预期结果；阶段 5 接入真实抽取器后，同样位置会
+出现实体与关系。
+
+中间产物默认关闭，因为正常索引时重复写全文会放大磁盘占用。也可以用
+`INTERMEDIATE_DUMP_ENABLED=true` 与 `INTERMEDIATE_DUMP_DIR` 在 `.env` 中
+长期开启。
+
 阶段 1 实测：
 
 | 指标 | 结果 |

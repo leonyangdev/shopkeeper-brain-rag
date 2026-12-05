@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     # ── 语料与解析 ──
     raw_docs_dir: Path = Path("data/raw")
     parsed_dir: Path = Path("data/parsed")
+    # 调试用：把分组、解析、元数据、切片、实体抽取、向量化等中间产物写成
+    # JSON。默认关闭，避免正常索引时产生大量重复文本；命令行 --dump-intermediates
+    # 可临时开启。
+    intermediate_dump_enabled: bool = False
+    intermediate_dump_dir: Path = Path("data/intermediates")
     parser_strategy: str = "auto"
     # 默认 RapidOCR：随依赖安装、开箱可用。MinerU 表格还原更强，但需单独安装，
     # 安装后把这里改成 mineru 即可，工厂会自动切换。
