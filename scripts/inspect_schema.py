@@ -6,7 +6,10 @@
 本脚本的目的就是检查存储层建出来的东西是否正确，绕开封装才能看到真实 schema。
 
 用法：
+    # 检查默认 collection 的字段、索引、型号过滤与软删除状态
     uv run python scripts/inspect_schema.py
+    # 检查指定 collection（多套索引并排对比时用）
+    uv run python scripts/inspect_schema.py --collection shopkeeper_brain_chunks
 """
 
 import argparse

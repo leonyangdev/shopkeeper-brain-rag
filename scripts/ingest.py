@@ -8,10 +8,18 @@ Data Ingestion Pipeline（数据摄取管道）
 被装配成一条流水线，流水线本身只认抽象。
 
 用法：
-    uv run python scripts/ingest.py                     # 索引 data/raw
-    uv run python scripts/ingest.py data/raw --recreate # 清库重建
-    uv run python scripts/ingest.py data/raw --dry-run  # 只解析切片，不写库
-    uv run python scripts/ingest.py data/raw --no-ocr   # 跳过扫描件
+    # 索引 data/raw 全量语料，增量写入，不删除已有数据
+    uv run python scripts/ingest.py
+    # 清库重建：删除并重建 collection 后全量重灌
+    uv run python scripts/ingest.py data/raw --recreate
+    # 只解析与切片，不加载嵌入模型、不写向量库
+    uv run python scripts/ingest.py data/raw --dry-run
+    # 跳过扫描件，只重建有文字层的部分（修改切片参数时迭代更快）
+    uv run python scripts/ingest.py data/raw --no-ocr
+    # 冒烟：按文件名排序只处理前 3 份
+    uv run python scripts/ingest.py data/raw --limit 3
+    # 导出分组/解析/切片/向量化中间产物，用于排查上游质量问题
+    uv run python scripts/ingest.py data/raw --dump-intermediates
 """
 
 import argparse

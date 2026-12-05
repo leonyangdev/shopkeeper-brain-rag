@@ -3,6 +3,10 @@
 职责：把「评测集里的 doc_id」与「索引流水线将生成的 doc_id」对齐这件事
       变成一个可执行的断言，而不是靠人工抽查。
 
+用法：
+    # 核对评测集 expected_doc_ids 与索引流水线生成的 doc_id 是否逐份一致
+    uv run python scripts/verify_eval_doc_ids.py
+
 为什么必须做成脚本：
 阶段 2 的 Recall / MRR 依赖 chunk 级标注，而 chunk 级标注依赖 doc_id 对齐。
 如果 doc_id 生成规则有偏差，评测指标会整体偏低，且表现为「检索效果差」，

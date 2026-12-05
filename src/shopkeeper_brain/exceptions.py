@@ -50,3 +50,11 @@ class RetrievalError(ShopkeeperBrainError):
 
 class GenerationError(ShopkeeperBrainError):
     """答案生成阶段错误（LLM 调用失败、响应无法解析等）。"""
+
+
+class EvaluationError(ShopkeeperBrainError):
+    """评测集或评测流程错误。
+
+    例如题目数量与维度分布不符、标注缺失、报告字段不完整。
+    这类错误必须在跑指标之前暴露 —— 用错尺子量出来的数字比没有数字更危险。
+    """

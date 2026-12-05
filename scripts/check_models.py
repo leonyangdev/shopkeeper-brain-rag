@@ -5,6 +5,10 @@
 
 在分层中的位置：脚本入口。可以直接 import 能力层与基础层。
 
+用法：
+    # 校验 BGE-M3 与 BGE Reranker 能否加载，输出维度是否符合建表参数
+    uv run python scripts/check_models.py
+
 为什么需要这个脚本：
 - BGE-M3 的稀疏向量维度是 250002，Milvus 建 collection 时就按此写死。
   若模型实际输出超出该范围，索引会在写入阶段批量失败，且报错信息与

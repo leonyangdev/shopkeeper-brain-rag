@@ -3,6 +3,7 @@
 # ──────────────────────────────────────────────────────────────
 original-docs/
 data/raw/
+data/next_raw/
 data/parsed/
 data/uploads/
 data/cache/

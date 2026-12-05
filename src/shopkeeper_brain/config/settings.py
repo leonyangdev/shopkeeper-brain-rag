@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_base_url: str = "https://api.deepseek.com/v1"
     llm_temperature: float = Field(default=0.1, ge=0.0, le=2.0)
+    # 输出上限与超时都做成配置：答案长度和网络环境因部署位置而异，
+    # 硬编码会让「换个模型就超时」变成改代码才能解决的事。
+    llm_max_tokens: int = Field(default=1024, gt=0)
+    llm_timeout_seconds: float = Field(default=60.0, gt=0.0)
 
     # ── 本地模型 ──
     embedding_model: str = "BAAI/bge-m3"
@@ -103,6 +107,10 @@ class Settings(BaseSettings):
     graph_top_k: int = Field(default=20, gt=0)
     rrf_k: int = Field(default=DEFAULT_RRF_K, gt=0)
     rerank_top_k: int = Field(default=5, gt=0)
+    # 精排关闭时直接送进 Prompt 的切片数。阶段 2 没有精排，只能靠召回顺序，
+    # 取 5 会把排在第 9、12 位的正确段落挡在上下文外；取 25 覆盖大部分黄金
+    # chunk，代价是 Prompt 变长。阶段 3 精排上线后可以再降回 5。
+    generation_context_top_k: int = Field(default=25, gt=0)
 
     # ── 消融开关（单一变量实验用） ──
     enable_query_rewrite: bool = True
@@ -127,7 +135,7 @@ class Settings(BaseSettings):
     context_quality_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
 
     # ── 评测 ──
-    eval_set_path: Path = Path("data/eval/dataset_v1.jsonl")
+    eval_set_path: Path = Path("data/eval/retrieval_set.jsonl")
     eval_report_dir: Path = Path("data/eval/reports")
 
     # ── 前端 ──

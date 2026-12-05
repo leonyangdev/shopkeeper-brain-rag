@@ -21,6 +21,8 @@ dependencies = [
     "flagembedding>=1.4,<2",
     # 本地推理运行时（MPS / CPU）
     "torch>=2.15,<3",
+    "litellm>=1.112,<2",
+    "httpx[socks]>=0.29.0",
 ]
 
 [dependency-groups]
