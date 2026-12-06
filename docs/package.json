@@ -8,6 +8,7 @@
     "docs:preview": "vitepress preview --port 4173 --host 0.0.0.0"
   },
   "devDependencies": {
+    "@types/node": "^24.19.4",
     "vitepress": "1.6.4"
   }
 }
