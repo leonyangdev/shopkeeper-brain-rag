@@ -8,6 +8,7 @@
 """
 
 import json
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -169,49 +170,55 @@ def test_parse_runs_command_and_loads_middle_json(
     assert document.char_count == 4
     assert document.pages[0].text == "正文内容"
     # 解析结果应写入缓存，第二次解析不再执行命令。
-    assert list((tmp_path / "cache").glob("*.mineru4_zip.dpi0.json"))
+    assert list((tmp_path / "cache").glob("*.mineru4_zip_v2.dpi0.json"))
 
 
-def test_rebuild_structure_preserves_native_heading_level(tmp_path: Path) -> None:
-    """MinerU 4 的 paragraph_title.level 必须直接变成 Markdown 标题层级。"""
+def test_rebuild_structure_keeps_unique_header_and_drops_repeated(
+    tmp_path: Path,
+) -> None:
+    """只在多页重复的 header 才是页眉；正文误判的 header 必须保留。"""
+
+    def _page(index: int, blocks: list[dict]) -> dict:
+        return {"page_idx": index, "blocks": blocks}
+
+    def _header(text: str) -> dict:
+        return {"type": "header", "content": [{"type": "text", "content": text}]}
+
+    def _text(text: str) -> dict:
+        return {"type": "text", "content": [{"type": "text", "content": text}]}
+
     payload = {
         "pages": [
-            {
-                "page_idx": 0,
-                "blocks": [
-                    {
-                        "type": "header",
-                        "content": [{"type": "text", "content": "页眉"}],
-                    },
+            _page(
+                0,
+                [
+                    _header("页眉"),
+                    _header("注释：不使用烫金膜盒时，请按如下所示存放"),
                     {
                         "type": "paragraph_title",
                         "level": 1,
                         "content": [{"type": "text", "content": "产品简介"}],
                     },
-                    {
-                        "type": "text",
-                        "content": [{"type": "text", "content": "正文内容"}],
-                    },
+                    _text("正文内容"),
                     {
                         "type": "footer",
                         "content": [{"type": "text", "content": "页脚"}],
                     },
                 ],
-            },
-            {
-                "page_idx": 1,
-                "blocks": [
+            ),
+            _page(
+                1,
+                [
+                    _header("页眉"),
                     {
                         "type": "paragraph_title",
                         "level": 2,
                         "content": [{"type": "text", "content": "安全须知"}],
                     },
-                    {
-                        "type": "text",
-                        "content": [{"type": "text", "content": "第二条"}],
-                    },
+                    _text("第二条"),
                 ],
-            },
+            ),
+            _page(2, [_header("页眉"), _text("第三条")]),
         ]
     }
 
@@ -222,15 +229,16 @@ def test_rebuild_structure_preserves_native_heading_level(tmp_path: Path) -> Non
         file_hash="hash",
     )
 
-    assert markdown.startswith("# 产品简介\n")
+    assert markdown.startswith("注释：")
+    assert "# 产品简介\n" in markdown
     assert "## 安全须知\n" in markdown
-    # 页眉、页脚、页码是噪音，不能进入检索语料。
+    # 跨页重复的页眉和页脚是噪音；只出现一次的正文 header 必须保留。
     assert "页眉" not in markdown
     assert "页脚" not in markdown
-    assert page_offsets == (0, len("# 产品简介\n正文内容\n"))
-    assert pages[0].page_no == 1
-    assert "正文内容" in pages[0].text
-    assert "第二条" in pages[1].text
+    assert "注释：" in pages[0].text
+    assert "第三条" in pages[2].text
+    assert page_offsets[0] == 0
+    assert len(page_offsets) == 3
     assert images == ()
 
 
@@ -302,3 +310,27 @@ def test_rebuild_structure_copies_images_and_emits_placeholder(
     assert images[0].page_no == 1
     assert Path(images[0].file_path).is_file()
     assert pages[0].text == ""
+
+
+def test_run_retries_with_txt_on_timeout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """MinerU 超时后必须用 txt 模式重试，而不是回退到旧 OCR。"""
+    calls: list[list[str]] = []
+
+    def _fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        calls.append(command)
+        if len(calls) == 1:
+            raise subprocess.TimeoutExpired(command, 1)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    parser = MineruParser(ParsedCache(tmp_path), timeout_seconds=1)
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+
+    parser._run(tmp_path / "手册.pdf", output_dir)
+
+    assert calls[0][calls[0].index("--ocr-mode") + 1] == "auto"
+    assert calls[1][calls[1].index("--ocr-mode") + 1] == "txt"

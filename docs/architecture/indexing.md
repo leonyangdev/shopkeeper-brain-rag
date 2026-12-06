@@ -23,6 +23,10 @@
 | 存储 | Milvus 建表、删除、写入 | `MilvusVectorStore` | `ChunkRecord` → Milvus row |
 | 汇总 | 运行报告与结构化日志 | `IndexingReport`、`DocumentSummary` | 运行结果 → 终端输出 |
 
+`PARSER_STRATEGY=mineru` 时所有 PDF 都走 MinerU：命令缺失直接报配置错误，
+单文档超时也只用 MinerU 的 `txt` 模式重试一次，不回退 PyMuPDF / RapidOCR。
+这样表格与版面结果不会被另一套解析器悄悄替换。
+
 依赖方向严格保持：
 
 ```text

@@ -28,8 +28,10 @@
 - **4.x 输出格式**：middle JSON 顶层有 `pages`，每页带 `page_idx` 与
   `blocks`。按 `page_idx` 排序恢复页边界；`paragraph_title` 自带 `level`，
   直接用作标题层级。
-- **噪声过滤**：`header / footer / page_number` 三类块是页眉页脚与页码，
-  进入检索语料只会制造噪音，直接丢弃。
+- **噪声过滤**：`footer / page_number` 两类块是页脚与页码，进入检索语料
+  只会制造噪音，直接丢弃。`header` 不能整类丢弃 —— MinerU 会把正文
+  （例如「注释」和项目符号段落）误判成 header，整类过滤会丢原文；
+  这里按「同一文本在文档中出现 3 次以上」识别真正的页眉，只丢弃重复项。
 """
 
 import json
@@ -37,6 +39,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -52,8 +55,16 @@ from shopkeeper_brain.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-# 页眉、页脚、页码：对检索没有价值，且会污染切片文本。
-_IGNORED_BLOCK_TYPES = frozenset({"header", "footer", "page_number"})
+# 页脚、页码：对检索没有价值，且会污染切片文本。
+_IGNORED_BLOCK_TYPES = frozenset({"footer", "page_number"})
+
+# MinerU 会把真正的页眉和部分正文都标成 header，不能整类丢弃。
+_HEADER_BLOCK_TYPE = "header"
+
+# 同一 header 文本出现达到该次数，才视为跨页重复的页眉。
+# 阈值 3 是在 hak180 上总结的：正文误判的 header 通常只出现一次，
+# 而真正的页眉会在整份手册的多数页面重复。
+_REPEATED_HEADER_THRESHOLD = 3
 
 # MinerU 4 用该类型标记章节标题，并在块上给出 level。
 _TITLE_BLOCK_TYPE = "paragraph_title"
@@ -75,7 +86,9 @@ class MineruParser(BaseParser):
 
     # 缓存键里的引擎名带上版本语义：zip 输出与旧 middle_json-only 的
     # 产物不同（多了图片清单），沿用旧名字会让历史缓存缺少图片。
-    ENGINE_NAME = "mineru4_zip"
+    # v2 后缀：header 过滤规则从「整类丢弃」改为「只丢弃重复页眉」，
+    # 解析结果会变，必须让旧缓存失效，否则重建时仍会拿到丢正文的版本。
+    ENGINE_NAME = "mineru4_zip_v2"
     # 缓存键里的 dpi 对 MinerU 无意义（渲染分辨率由它自己决定），
     # 固定为 0 让键结构与其他引擎一致。
     _CACHE_DPI = 0
@@ -87,6 +100,7 @@ class MineruParser(BaseParser):
         timeout_seconds: int = 1800,
         tier: str = "standard",
         image_staging_dir: Path | None = None,
+        ocr_mode: str = "auto",
     ) -> None:
         """初始化。
 
@@ -101,12 +115,16 @@ class MineruParser(BaseParser):
                 已下载的模型档位匹配；传空字符串表示交给 CLI 自动选择。
             image_staging_dir: 图片持久化目录。省略时用临时目录，图片会随
                 临时目录删除 —— 只适合不关心图片的测试。
+            ocr_mode: MinerU 的 OCR 模式（auto/txt/ocr）。auto 让 MinerU
+                自行判断，数字版 PDF 在个别页上可能卡住；超时后会改用
+                txt 模式重试一次，但仍然是 MinerU，不回退到旧 OCR 引擎。
         """
         self._cache = cache
         self._command = command
         self._timeout_seconds = timeout_seconds
         self._tier = tier
         self._image_staging_dir = image_staging_dir
+        self._ocr_mode = ocr_mode
 
     @property
     def method(self) -> ParseMethod:
@@ -196,15 +214,47 @@ class MineruParser(BaseParser):
         return (self._image_staging_dir / digest).resolve()
 
     def _run(self, pdf_path: Path, output_dir: Path) -> None:
-        """执行 MinerU 命令。
+        """执行 MinerU 命令；超时后用 txt 模式重试一次。
 
         Args:
             pdf_path: 输入 PDF。
             output_dir: 输出目录。
 
         Raises:
-            ParsingError: 命令失败或超时。
+            ParsingError: 命令失败或两次执行都超时。
         """
+        try:
+            self._execute(pdf_path, output_dir, self._ocr_mode)
+            return
+        except subprocess.TimeoutExpired as error:
+            if self._ocr_mode == "txt":
+                raise ParsingError(
+                    f"MinerU 执行超时：{pdf_path.name}；"
+                    f"txt 模式重试仍超过 {self._timeout_seconds} 秒"
+                ) from error
+            logger.warning(
+                "MinerU 超时，改用 txt 模式重试（仍为 MinerU，不回退旧 OCR）",
+                file=pdf_path.name,
+                timeout_seconds=self._timeout_seconds,
+                tier=self._tier,
+            )
+        except OSError as error:
+            raise ParsingError(
+                f"MinerU 执行失败：{pdf_path.name}（{error}）"
+            ) from error
+
+        # 第一次超时可能留下半个 zip；重试前清空，避免读到损坏产物。
+        shutil.rmtree(output_dir, ignore_errors=True)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self._execute(pdf_path, output_dir, "txt")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ParsingError(
+                f"MinerU 执行失败：{pdf_path.name}（{error}）"
+            ) from error
+
+    def _execute(self, pdf_path: Path, output_dir: Path, ocr_mode: str) -> None:
+        """按指定 OCR 模式执行一次 MinerU。"""
         command = [
             self._command,
             "parse",
@@ -220,18 +270,14 @@ class MineruParser(BaseParser):
         ]
         if self._tier:
             command.extend(["--tier", self._tier])
-        try:
-            completed = subprocess.run(
-                command,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=self._timeout_seconds,
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise ParsingError(
-                f"MinerU 执行失败：{pdf_path.name}（{error}）"
-            ) from error
+        command.extend(["--ocr-mode", ocr_mode])
+        completed = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=self._timeout_seconds,
+        )
         if completed.returncode != 0:
             raise ParsingError(
                 f"MinerU 退出码 {completed.returncode}：{pdf_path.name}；"
@@ -336,6 +382,14 @@ class MineruParser(BaseParser):
             payload.get("pages", []),
             key=lambda item: int(item.get("page_idx", 0)),
         )
+        # 先统计 header 文本出现次数：真正的页眉会跨页重复，正文误判通常只出现一次。
+        header_counts = Counter(
+            _header_key(block)
+            for page_item in page_items
+            for block in page_item.get("blocks", [])
+            if str(block.get("type", "")) == _HEADER_BLOCK_TYPE
+        )
+        header_counts.pop("", None)
         for page_index, page_item in enumerate(page_items):
             page_no = int(page_item.get("page_idx", page_index)) + 1
             page_texts: list[str] = []
@@ -343,6 +397,11 @@ class MineruParser(BaseParser):
             for block in page_item.get("blocks", []):
                 block_type = str(block.get("type", ""))
                 if block_type in _IGNORED_BLOCK_TYPES:
+                    continue
+                if (
+                    block_type == _HEADER_BLOCK_TYPE
+                    and header_counts[_header_key(block)] >= _REPEATED_HEADER_THRESHOLD
+                ):
                     continue
 
                 if block_type == _IMAGE_BLOCK_TYPE:
@@ -431,6 +490,11 @@ class MineruParser(BaseParser):
                 bbox=tuple(float(value) for value in block.get("bbox", ())),
             )
         return None
+
+
+def _header_key(block: dict[str, Any]) -> str:
+    """把 header 块压成用于计数的稳定文本。"""
+    return " ".join(_block_text(block).split())
 
 
 def _block_text(block: dict[str, Any]) -> str:
