@@ -2,26 +2,28 @@
 @plugin "@tailwindcss/typography";
 
 /*
- * 颜色变量沿用 shadcn/ui 的 zinc 主题命名。
+ * 颜色变量沿用 shadcn/ui 的命名，但取值向 ChatGPT 的中性色靠拢：
+ * 背景纯白、侧边栏极浅灰、正文近黑、边框低对比。
  * 这样 AI Elements 与 shadcn 组件的类名（bg-background / text-muted-foreground）
  * 可以直接复用，不需要为每个组件再写一套颜色映射。
  */
 :root {
-  --background: oklch(0.985 0 0);
+  --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
-  --muted: oklch(0.967 0 0);
-  --muted-foreground: oklch(0.49 0 0);
+  --muted: oklch(0.965 0 0);
+  --muted-foreground: oklch(0.46 0 0);
   --border: oklch(0.91 0 0);
-  --primary: oklch(0.24 0.03 250);
-  --primary-foreground: oklch(0.985 0 0);
-  --accent: oklch(0.96 0.01 250);
-  --accent-foreground: oklch(0.24 0.03 250);
+  --primary: oklch(0.145 0 0);
+  --primary-foreground: oklch(1 0 0);
+  --accent: oklch(0.96 0 0);
+  --accent-foreground: oklch(0.145 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --success: oklch(0.55 0.16 150);
   --warning: oklch(0.7 0.15 80);
-  --ring: oklch(0.7 0.02 250);
+  --ring: oklch(0.7 0 0);
+  --sidebar: oklch(0.98 0 0);
   --radius: 0.75rem;
 }
 
@@ -41,6 +43,7 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
@@ -61,12 +64,18 @@ body {
   font-family:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: oklch(0.145 0 0 / 0.12);
 }
 
 /* 细滚动条，避免对话区出现浏览器默认的粗滚动条 */
 .scrollbar-thin {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklch, var(--foreground) 20%, transparent)
+  scrollbar-color: color-mix(in oklch, var(--foreground) 16%, transparent)
     transparent;
 }
 

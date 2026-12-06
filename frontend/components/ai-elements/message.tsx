@@ -1,8 +1,13 @@
-import { Bot, User } from "lucide-react";
+import { Sparkles } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
-/** 单条消息容器。用户消息右对齐，助手消息左对齐并占满内容宽度。 */
+/**
+ * 单条消息容器。
+ *
+ * 用户消息右对齐、浅灰气泡、不显示头像 —— 与 ChatGPT 一致，头像只留给
+ * 助手，避免每条消息都出现两个圆形图标造成视觉噪音。
+ */
 export function Message({
   role,
   children,
@@ -14,57 +19,33 @@ export function Message({
 }) {
   const isUser = role === "user";
 
+  if (isUser) {
+    return (
+      <article className={cn("flex w-full justify-end", className)}>
+        <div className="max-w-[85%] rounded-3xl bg-muted px-4 py-2.5 text-[15px] leading-7 sm:px-5">
+          {children}
+        </div>
+      </article>
+    );
+  }
+
   return (
-    <article
-      className={cn(
-        "flex w-full gap-3",
-        isUser ? "flex-row-reverse" : "flex-row",
-        className,
-      )}
-    >
-      <div
-        className={cn(
-          "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border",
-          isUser
-            ? "border-primary bg-primary text-primary-foreground"
-            : "border-border bg-muted text-muted-foreground",
-        )}
-      >
-        {isUser ? <User className="size-4" /> : <Bot className="size-4" />}
+    <article className={cn("flex w-full gap-3", className)}>
+      <div className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+        <Sparkles className="size-3.5" />
       </div>
-      <div
-        className={cn(
-          "min-w-0 flex-1",
-          isUser ? "flex flex-col items-end" : "flex flex-col items-stretch",
-        )}
-      >
-        {children}
-      </div>
+      <div className="min-w-0 flex-1 space-y-3">{children}</div>
     </article>
   );
 }
 
-/** 消息正文容器。用户消息使用气泡样式，助手消息保持通透便于阅读长文。 */
+/** 消息正文容器。气泡与头像由 Message 负责，这里只保证宽度可收缩。 */
 export function MessageContent({
   children,
-  isUser = false,
   className,
 }: {
   children: React.ReactNode;
-  isUser?: boolean;
   className?: string;
 }) {
-  return (
-    <div
-      className={cn(
-        "w-full",
-        isUser
-          ? "max-w-[85%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-sm leading-6 text-primary-foreground"
-          : "space-y-3",
-        className,
-      )}
-    >
-      {children}
-    </div>
-  );
+  return <div className={cn("w-full min-w-0", className)}>{children}</div>;
 }

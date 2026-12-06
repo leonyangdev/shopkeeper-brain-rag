@@ -1,8 +1,6 @@
-import { Loader2 } from "lucide-react";
-
 import { cn } from "@/lib/utils";
 
-/** 通用加载态。 */
+/** 通用加载态。用三个呼吸点代替转圈，和 ChatGPT 的思考提示更接近。 */
 export function Loader({
   className,
   label = "加载中…",
@@ -17,7 +15,11 @@ export function Loader({
         className,
       )}
     >
-      <Loader2 className="size-4 animate-spin" />
+      <span className="flex items-center gap-1">
+        <span className="size-1.5 animate-pulse rounded-full bg-current [animation-delay:-0.3s]" />
+        <span className="size-1.5 animate-pulse rounded-full bg-current [animation-delay:-0.15s]" />
+        <span className="size-1.5 animate-pulse rounded-full bg-current" />
+      </span>
       <span>{label}</span>
     </div>
   );

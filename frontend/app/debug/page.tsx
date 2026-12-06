@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { describeError, getHealth, retrieve } from "@/lib/api";
 import {
@@ -63,31 +64,31 @@ export default function DebugPage() {
 
   return (
     <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">检索调试</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+      <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:py-10">
+        <header className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight">检索调试</h1>
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted-foreground">
             只执行检索链路，零生成成本。可实时切换消融开关，观察每一路召回与最终排序的变化。
           </p>
-        </div>
+        </header>
 
         <div className="grid gap-5 lg:grid-cols-[340px_1fr]">
           <div className="space-y-4">
             <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+              <CardHeader className="p-5">
+                <CardTitle className="flex items-center gap-2 text-sm font-medium">
                   <Search className="size-4" />
                   查询
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-3 p-5 pt-0">
                 <Textarea
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   rows={3}
                   placeholder="输入要调试的问题"
                 />
-                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                <label className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
                   每路召回深度
                   <Input
                     type="number"
@@ -111,41 +112,42 @@ export default function DebugPage() {
             </Card>
 
             <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+              <CardHeader className="p-5">
+                <CardTitle className="flex items-center gap-2 text-sm font-medium">
                   <SlidersHorizontal className="size-4" />
                   消融开关
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-2">
-                {(Object.keys(ABLATION_LABELS) as Array<keyof AblationSwitches>).map(
-                  (key) => {
-                    const locked = STAGE_LOCKED.includes(key);
-                    return (
-                      <label
-                        key={key}
-                        className={cn(
-                          "flex cursor-pointer items-center justify-between rounded-md border border-border px-3 py-2 text-sm",
-                          locked && "cursor-not-allowed opacity-50",
-                        )}
-                      >
-                        <span>{ABLATION_LABELS[key]}</span>
-                        <input
-                          type="checkbox"
-                          checked={switches[key]}
-                          disabled={locked}
-                          onChange={() => toggle(key)}
-                          className="size-4 accent-[var(--primary)]"
-                        />
-                      </label>
-                    );
-                  },
-                )}
-                <p className="pt-1 text-xs text-muted-foreground">
+              <CardContent className="p-5 pt-0">
+                <div className="divide-y divide-border">
+                  {(Object.keys(ABLATION_LABELS) as Array<keyof AblationSwitches>).map(
+                    (key) => {
+                      const locked = STAGE_LOCKED.includes(key);
+                      return (
+                        <div
+                          key={key}
+                          className={cn(
+                            "flex items-center justify-between gap-3 py-2.5 text-sm",
+                            locked && "opacity-45",
+                          )}
+                        >
+                          <span>{ABLATION_LABELS[key]}</span>
+                          <Switch
+                            checked={switches[key]}
+                            disabled={locked}
+                            label={ABLATION_LABELS[key]}
+                            onCheckedChange={() => toggle(key)}
+                          />
+                        </div>
+                      );
+                    },
+                  )}
+                </div>
+                <p className="pt-3 text-xs leading-5 text-muted-foreground">
                   开启「查询改写」或「HyDE」会调用 LLM，产生少量费用。图谱与自修正分别在阶段 5、6 接入，暂不可用。
                 </p>
                 {health?.config_fingerprint && (
-                  <p className="break-all text-xs text-muted-foreground">
+                  <p className="break-all pt-2 text-[11px] text-muted-foreground">
                     服务端指纹：{health.config_fingerprint}
                   </p>
                 )}
@@ -155,14 +157,14 @@ export default function DebugPage() {
 
           <div className="space-y-4">
             {error && (
-              <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
                 <AlertCircle className="mt-0.5 size-4 shrink-0" />
                 <span className="whitespace-pre-wrap">{error}</span>
               </div>
             )}
 
             {!result && !error && (
-              <div className="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+              <div className="flex min-h-64 items-center justify-center rounded-2xl border border-dashed border-border text-sm text-muted-foreground">
                 执行一次检索，这里会显示分路召回与最终上下文。
               </div>
             )}
@@ -180,23 +182,23 @@ function ResultPanel({ result }: { result: RetrieveData }) {
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm">
         <Badge variant="outline">{formatDuration(result.elapsed_ms)}</Badge>
         <Badge variant="outline">{result.context_count} 条上下文</Badge>
         <Badge variant="outline">{result.ranked_chunk_ids.length} 条候选</Badge>
         <span className="text-xs text-muted-foreground">
           检索式：{result.retrieval_query}
         </span>
-        <span className="ml-auto break-all text-xs text-muted-foreground">
+        <span className="ml-auto break-all text-[11px] text-muted-foreground">
           {result.config_fingerprint}
         </span>
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle>分路召回</CardTitle>
+        <CardHeader className="p-5">
+          <CardTitle className="text-sm font-medium">分路召回</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 p-5 pt-0">
           {recallEntries.length === 0 && (
             <p className="text-sm text-muted-foreground">没有启用任何召回路径。</p>
           )}
@@ -204,7 +206,7 @@ function ResultPanel({ result }: { result: RetrieveData }) {
             <details
               key={source}
               open
-              className="rounded-lg border border-border"
+              className="rounded-xl border border-border"
             >
               <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-medium">
                 {source}
@@ -227,10 +229,12 @@ function ResultPanel({ result }: { result: RetrieveData }) {
       </Card>
 
       <Card>
-        <CardHeader>
-          <CardTitle>最终送入生成的上下文</CardTitle>
+        <CardHeader className="p-5">
+          <CardTitle className="text-sm font-medium">
+            最终送入生成的上下文
+          </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2">
+        <CardContent className="space-y-2 p-5 pt-0">
           {result.contexts.length === 0 ? (
             <p className="text-sm text-muted-foreground">没有上下文，会直接拒答。</p>
           ) : (
@@ -242,18 +246,18 @@ function ResultPanel({ result }: { result: RetrieveData }) {
       </Card>
 
       <Card>
-        <CardHeader>
-          <CardTitle>图谱关系</CardTitle>
+        <CardHeader className="p-5">
+          <CardTitle className="text-sm font-medium">图谱关系</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-5 pt-0">
           {result.graph_paths.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm leading-6 text-muted-foreground">
               阶段 4 使用空对象图谱实现，未启用图谱召回。阶段 5 接入 Neo4j 后，这里会展示多跳关系链。
             </p>
           ) : (
             <ul className="space-y-1 text-sm">
               {result.graph_paths.map((path) => (
-                <li key={path} className="rounded bg-muted/40 px-2 py-1">
+                <li key={path} className="rounded-lg bg-muted/50 px-2 py-1">
                   {path}
                 </li>
               ))}
@@ -275,8 +279,8 @@ function ChunkCard({
   return (
     <div
       className={cn(
-        "rounded-md border border-border bg-background px-3 py-2",
-        highlight && "border-primary/30 bg-accent/30",
+        "rounded-xl border border-border bg-background px-3 py-2.5",
+        highlight && "border-foreground/15 bg-muted/40",
       )}
     >
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

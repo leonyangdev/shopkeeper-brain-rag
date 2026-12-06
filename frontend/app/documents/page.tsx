@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   deleteDocument,
@@ -130,31 +130,36 @@ export default function DocumentsPage() {
 
   return (
     <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">文档管理</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+      <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 lg:py-10">
+        <header className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight">文档管理</h1>
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted-foreground">
             上传 PDF 后自动解析、切片、向量化并入库。索引在后台串行执行，页面会自动刷新状态。
           </p>
-        </div>
+        </header>
 
-        <Card>
-          <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
-            <CardTitle>上传新文档</CardTitle>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground shadow-sm hover:opacity-90">
-              <FileUp className="size-4" />
-              选择 PDF
-              <input
-                type="file"
-                accept="application/pdf,.pdf"
-                className="hidden"
-                onChange={handleFile}
-              />
-            </label>
-          </CardHeader>
-          <CardContent>
-            {upload ? (
-              <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+        <Card className="mb-4">
+          <CardContent className="p-5">
+            <div className="rounded-xl border border-dashed border-border bg-muted/20 px-5 py-7 text-center">
+              <FileUp className="mx-auto size-6 text-muted-foreground" />
+              <p className="mt-2 text-sm font-medium">上传 PDF 文档</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                支持 PDF。上传后请等待状态变为「可检索」再提问；重复内容会明确提示。
+              </p>
+              <label className="mt-4 inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+                <FileUp className="size-4" />
+                选择 PDF
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="hidden"
+                  onChange={handleFile}
+                />
+              </label>
+            </div>
+
+            {upload && (
+              <div className="mt-3 rounded-xl bg-muted/50 px-3.5 py-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{upload.name}</span>
                   <Badge variant={statusMeta(upload.status).variant}>
@@ -168,22 +173,18 @@ export default function DocumentsPage() {
                 </div>
                 <p className="mt-1 text-muted-foreground">{upload.message}</p>
               </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                支持 PDF。上传后请等待状态变为「可检索」再提问；重复内容会明确提示。
-              </p>
             )}
           </CardContent>
         </Card>
 
         {error && (
-          <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
             <AlertCircle className="mt-0.5 size-4 shrink-0" />
             <span className="whitespace-pre-wrap">{error}</span>
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <form
             className="flex flex-1 items-center gap-2"
             onSubmit={(event) => {
@@ -192,14 +193,16 @@ export default function DocumentsPage() {
               setKeyword(keywordInput.trim());
             }}
           >
-            <Input
-              value={keywordInput}
-              onChange={(event) => setKeywordInput(event.target.value)}
-              placeholder="按文件名、型号或 doc_id 搜索"
-              className="max-w-sm"
-            />
+            <div className="relative w-full max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={keywordInput}
+                onChange={(event) => setKeywordInput(event.target.value)}
+                placeholder="按文件名、型号或 doc_id 搜索"
+                className="pl-9"
+              />
+            </div>
             <Button type="submit" variant="outline" size="sm">
-              <Search className="size-4" />
               搜索
             </Button>
           </form>
@@ -214,15 +217,15 @@ export default function DocumentsPage() {
           </Button>
         </div>
 
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <div className="flex items-center justify-between border-b border-border px-4 py-2 text-xs text-muted-foreground">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2.5 text-xs text-muted-foreground">
             <span>共 {total} 份文档</span>
             <span>
               第 {page} / {totalPages} 页
             </span>
           </div>
           {documents.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+            <p className="px-4 py-12 text-center text-sm text-muted-foreground">
               {loading ? "加载中…" : "暂无文档。上传一份 PDF 开始构建知识库。"}
             </p>
           ) : (
@@ -230,7 +233,7 @@ export default function DocumentsPage() {
               {documents.map((document) => (
                 <li
                   key={document.doc_id}
-                  className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-2 px-4 py-3.5 transition-colors hover:bg-muted/30 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -261,6 +264,7 @@ export default function DocumentsPage() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="text-muted-foreground hover:text-rose-600"
                       onClick={() => void handleDelete(document)}
                     >
                       <Trash2 className="size-4" />
@@ -273,7 +277,7 @@ export default function DocumentsPage() {
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2">
+        <div className="mt-4 flex items-center justify-end gap-2">
           <Button
             variant="outline"
             size="sm"

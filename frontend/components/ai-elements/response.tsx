@@ -21,7 +21,7 @@ export function Response({
   return (
     <div
       className={cn(
-        "prose prose-zinc max-w-none break-words text-[15px] leading-7",
+        "prose prose-neutral max-w-none break-words text-[15.5px] leading-7",
         "prose-headings:scroll-mt-20 prose-headings:font-semibold",
         "prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5",
         "prose-code:rounded prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:text-[0.9em]",
