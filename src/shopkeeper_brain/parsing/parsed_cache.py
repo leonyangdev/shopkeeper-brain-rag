@@ -22,7 +22,7 @@
 import json
 from pathlib import Path
 
-from shopkeeper_brain.core.document import ParsedDocument, ParsedPage
+from shopkeeper_brain.core.document import ParsedDocument, ParsedImage, ParsedPage
 from shopkeeper_brain.core.enums import ParseMethod, ParseStatus
 from shopkeeper_brain.utils.logging import get_logger
 
@@ -89,6 +89,18 @@ class ParsedCache:
                 parse_method=ParseMethod(payload["parse_method"]),
                 parse_status=ParseStatus(payload["parse_status"]),
                 char_count=payload["char_count"],
+                images=tuple(
+                    ParsedImage(
+                        image_id=image["image_id"],
+                        page_no=image["page_no"],
+                        markdown_ref=image["markdown_ref"],
+                        file_path=image["file_path"],
+                        bbox=tuple(image.get("bbox", ())),
+                        width=image.get("width", 0),
+                        height=image.get("height", 0),
+                    )
+                    for image in payload.get("images", [])
+                ),
             )
         except (OSError, KeyError, ValueError, TypeError) as error:
             logger.warning("解析缓存损坏，将重新解析", path=str(path), error=str(error))
@@ -114,6 +126,18 @@ class ParsedCache:
             "parse_method": str(document.parse_method),
             "parse_status": str(document.parse_status),
             "char_count": document.char_count,
+            "images": [
+                {
+                    "image_id": image.image_id,
+                    "page_no": image.page_no,
+                    "markdown_ref": image.markdown_ref,
+                    "file_path": image.file_path,
+                    "bbox": list(image.bbox),
+                    "width": image.width,
+                    "height": image.height,
+                }
+                for image in document.images
+            ],
         }
         path = self._path(document.file_hash, engine, dpi)
         path.write_text(

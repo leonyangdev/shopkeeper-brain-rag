@@ -42,6 +42,7 @@ from shopkeeper_brain.parsing.metadata_extractor import (
     FileMetadata,
     extract_file_metadata,
 )
+from shopkeeper_brain.pipeline.image_enrichment import ImageEnricher
 from shopkeeper_brain.pipeline.intermediate_dump import dump_json
 from shopkeeper_brain.storage.base import BaseVectorStore, ChunkRecord
 from shopkeeper_brain.utils.hashing import (
@@ -179,6 +180,7 @@ class IndexingPipeline:
         skip_scanned: bool = False,
         dry_run: bool = False,
         intermediate_dump_dir: Path | None = None,
+        image_enricher: ImageEnricher | None = None,
     ) -> None:
         """初始化。
 
@@ -193,6 +195,8 @@ class IndexingPipeline:
             dry_run: 为 True 时只解析与切片，不加载模型、不写向量库。
             intermediate_dump_dir: 各阶段中间产物的输出根目录。为 None 时不导出。
                 仅供调试与学习，不参与索引结果。
+            image_enricher: 图片增强器。为 None 时保留 MinerU 原始图片引用；
+                启用后会生成描述、上传 MinIO 并回写 Markdown。
         """
         self._parser = parser
         self._chunker = chunker
@@ -203,6 +207,7 @@ class IndexingPipeline:
         self._skip_scanned = skip_scanned
         self._dry_run = dry_run
         self._intermediate_dump_dir = intermediate_dump_dir
+        self._image_enricher = image_enricher
 
     def index_path(
         self,
@@ -390,6 +395,7 @@ class IndexingPipeline:
                 "char_count": parsed.char_count,
                 "page_offsets": parsed.page_offsets,
                 "pages": parsed.pages,
+                "images": parsed.images,
                 "markdown": parsed.markdown,
             },
         )
@@ -403,6 +409,34 @@ class IndexingPipeline:
 
         metadata = self._build_document_metadata(ordered, parsed)
         self._dump_stage(dump_dir, "03_metadata.json", metadata)
+
+        if self._image_enricher is not None and parsed.images:
+            # 图片描述写进正文后字符长度会变，enricher 会同步修正 page_offsets；
+            # 这一步必须在切片之前完成，否则 chunk 的页码会整体偏移。
+            parsed, image_stats = self._image_enricher.enrich(
+                parsed,
+                doc_id=metadata.doc_id,
+            )
+            metadata = replace(
+                metadata,
+                extra={
+                    **metadata.extra,
+                    "images_total": str(image_stats.total),
+                    "images_described": str(image_stats.described),
+                    "images_skipped": str(image_stats.skipped),
+                    "images_failed": str(image_stats.failed),
+                },
+            )
+            self._dump_stage(
+                dump_dir,
+                "03b_image_enrichment.json",
+                {
+                    "stats": image_stats,
+                    "page_offsets": parsed.page_offsets,
+                    "markdown": parsed.markdown,
+                },
+            )
+
         chunks = self._chunker.chunk(parsed, metadata)
         self._dump_stage(dump_dir, "04_chunks.json", self._chunk_snapshot(chunks))
         if not chunks:

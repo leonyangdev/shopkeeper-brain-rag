@@ -1,35 +1,50 @@
-"""MinerU 解析器（可选，高精度 OCR + 表格识别）。
+"""MinerU 解析器（可选，高精度版面 + 表格 + 图片抽取）。
 
-职责：调用本地安装的 `mineru` 命令把扫描件转成 Markdown，并在其输出中
-      恢复页边界。
+职责：调用本机安装的 MinerU 4.x 命令把 PDF 解析成 zip，读取其中的
+      middle JSON、Markdown 与图片，恢复逐页文本、页偏移和图片清单。
 
 在分层中的位置：能力层 parsing 的具体实现，实现 `BaseParser` 契约。
 
 设计要点：
-- **为什么是「可选适配器」而不是硬依赖**：MinerU 4.x 依赖 PyTorch 与一组
-  版面模型，安装体积与首次启动成本都远高于 RapidOCR。阶段 1 的目标是让
-  8 份扫描件稳定入库，RapidOCR 已经满足；MinerU 的价值在表格结构还原，
-  等到阶段 2 评测 `table_figure` 维度时再按需启用更合理。
-- **为什么用子进程调用 CLI 而不是 Python API**：MinerU 的内部 API 在 2.x→4.x
-  之间反复变动，CLI 参数反而是最稳定的契约。子进程还能隔离它的依赖冲突。
-- **页码恢复策略**：MinerU 的主产物 Markdown 不保留页边界，但它同时输出
-  `*_content_list.json`，其中每个条目带 `page_idx`。按 `page_idx` 分组即可
-  恢复页边界。若该文件缺失（版本差异），退化为「整篇一页」并在日志中警告 ——
-  这会让所有 chunk 的 `page_no=1`，属于可见的降级，而不是静默错误。
-- **本机未安装 MinerU 时不会走到这里**：工厂检测不到命令会自动回退 RapidOCR。
+- **为什么是「可选适配器」而不是硬依赖**：MinerU 依赖 PyTorch 与一组版面
+  模型，安装体积与首次启动成本都远高于 RapidOCR。项目通过子进程调用它的
+  CLI，不 import 它的 Python 包，因此不需要把它写进 `pyproject.toml`；
+  本机用 `uv tool install mineru` 隔离安装即可。
+- **v2.1 起它有两种用法**：默认仍作为扫描件 OCR 引擎；设置
+  `PARSER_STRATEGY=mineru` 后，`MineruDocumentParser` 会让所有 PDF
+  都走这条路径，用 MinerU 的版面模型替代 PyMuPDF 解析。
+- **为什么用 `mineru-kit parse` 而不是 `mineru parse`**：
+  `mineru parse` 走的是文档库（doclib）语义，默认只解析前 10 页，并且
+  依赖常驻服务；`mineru-kit parse` 是无状态批处理入口，默认解析全部页面，
+  更符合「一份 PDF 一个子进程」的索引流水线。
+- **为什么用 `-f zip` 而不是 `-f middle_json`**：middle JSON 的
+  `image_body` 只有 `image_path` 字符串，图片本身不在输出目录里；zip 会
+  同时产出 `markdown.md`、`middle_json.json` 与 `images/`，是唯一能拿到
+  原图的格式。图片后续要交给视觉模型描述并上传 MinIO，不能丢。
+- **图片落盘而不是留在临时目录**：MinerU 输出目录在 `with TemporaryDirectory`
+  里，函数返回即删除。解析阶段把图片复制到 `data/images/{file_hash}/`，
+  缓存命中时也能直接复用；视觉描述与上传由编排层负责，解析层不依赖
+  MinIO / 视觉模型，保持分层干净。
+- **4.x 输出格式**：middle JSON 顶层有 `pages`，每页带 `page_idx` 与
+  `blocks`。按 `page_idx` 排序恢复页边界；`paragraph_title` 自带 `level`，
+  直接用作标题层级。
+- **噪声过滤**：`header / footer / page_number` 三类块是页眉页脚与页码，
+  进入检索语料只会制造噪音，直接丢弃。
 """
 
 import json
 import shutil
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
-from shopkeeper_brain.core.document import ParsedDocument, ParsedPage
+from shopkeeper_brain.core.document import ParsedDocument, ParsedImage, ParsedPage
 from shopkeeper_brain.core.enums import ParseMethod, ParseStatus
 from shopkeeper_brain.exceptions import ParsingError
 from shopkeeper_brain.parsing.base import BaseParser
+from shopkeeper_brain.parsing.heading_detector import infer_heading_level
 from shopkeeper_brain.parsing.markdown_builder import LayoutLine, MarkdownBuilder
 from shopkeeper_brain.parsing.parsed_cache import ParsedCache
 from shopkeeper_brain.utils.hashing import file_hash
@@ -37,11 +52,30 @@ from shopkeeper_brain.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
+# 页眉、页脚、页码：对检索没有价值，且会污染切片文本。
+_IGNORED_BLOCK_TYPES = frozenset({"header", "footer", "page_number"})
+
+# MinerU 4 用该类型标记章节标题，并在块上给出 level。
+_TITLE_BLOCK_TYPE = "paragraph_title"
+
+# 图片块类型；其内容里带 `image_path`，需要复制到持久目录。
+_IMAGE_BLOCK_TYPE = "image"
+
+# 标题块没有显式 level、编号规则也无法判断时使用的兜底层级。
+# 选二级而不是一级：一级通常留给文档标题，滥用会让 heading_path 过深。
+_DEFAULT_TITLE_LEVEL = 2
+
+# 允许从 MinerU 输出中复制的图片后缀。其他后缀（如 svg）暂不处理，
+# 避免视觉模型/浏览器兼容性不确定。
+_IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+
 
 class MineruParser(BaseParser):
-    """调用 MinerU CLI 的扫描件解析器。"""
+    """调用 MinerU 4.x `mineru-kit parse -f zip` 的解析器。"""
 
-    ENGINE_NAME = "mineru"
+    # 缓存键里的引擎名带上版本语义：zip 输出与旧 middle_json-only 的
+    # 产物不同（多了图片清单），沿用旧名字会让历史缓存缺少图片。
+    ENGINE_NAME = "mineru4_zip"
     # 缓存键里的 dpi 对 MinerU 无意义（渲染分辨率由它自己决定），
     # 固定为 0 让键结构与其他引擎一致。
     _CACHE_DPI = 0
@@ -49,41 +83,51 @@ class MineruParser(BaseParser):
     def __init__(
         self,
         cache: ParsedCache,
-        command: str = "mineru",
+        command: str = "mineru-kit",
         timeout_seconds: int = 1800,
+        tier: str = "standard",
+        image_staging_dir: Path | None = None,
     ) -> None:
         """初始化。
 
         Args:
             cache: 解析缓存。
-            command: MinerU 可执行文件名或绝对路径。
-            timeout_seconds: 单份文档的超时。60 页扫描件在 CPU 上可能跑十几
-                分钟，默认值留足余量；超时视为失败而不是无限等待。
+            command: MinerU 可执行文件名或绝对路径。默认 `mineru-kit`，
+                它是无状态批处理入口；`mineru` 是文档库入口，默认只解析
+                前 10 页，不适合索引流水线。
+            timeout_seconds: 单份文档的超时。60 页扫描件在 CPU 上可能跑
+                十几分钟，默认值留足余量；超时视为失败而不是无限等待。
+            tier: 解析档位（flash/basic/standard/advanced）。必须与本地
+                已下载的模型档位匹配；传空字符串表示交给 CLI 自动选择。
+            image_staging_dir: 图片持久化目录。省略时用临时目录，图片会随
+                临时目录删除 —— 只适合不关心图片的测试。
         """
         self._cache = cache
         self._command = command
         self._timeout_seconds = timeout_seconds
+        self._tier = tier
+        self._image_staging_dir = image_staging_dir
 
     @property
     def method(self) -> ParseMethod:
         return ParseMethod.MINERU
 
     @staticmethod
-    def is_available(command: str = "mineru") -> bool:
+    def is_available(command: str = "mineru-kit") -> bool:
         """检查 MinerU 命令是否可用。"""
         return shutil.which(command) is not None
 
     def parse(self, pdf_path: Path) -> ParsedDocument:
-        """解析扫描件。
+        """解析一份 PDF。
 
         Args:
             pdf_path: PDF 路径。
 
         Returns:
-            解析产物。
+            解析产物，包含逐页文本、Markdown、页偏移与图片清单。
 
         Raises:
-            ParsingError: MinerU 未安装、执行失败或超时。
+            ParsingError: MinerU 未安装、执行失败、输出缺失或超时。
         """
         digest = file_hash(pdf_path.read_bytes())
         cached = self._cache.load(digest, self.ENGINE_NAME, self._CACHE_DPI)
@@ -94,18 +138,22 @@ class MineruParser(BaseParser):
         if not self.is_available(self._command):
             raise ParsingError(
                 f"未找到 MinerU 命令 `{self._command}`，"
-                "请安装后再设 OCR_ENGINE=mineru，或改用 rapidocr。"
+                "请执行 `uv tool install mineru` 后重试，"
+                "或将 PARSER_STRATEGY 改回 auto。"
             )
 
-        with tempfile.TemporaryDirectory(prefix="shopkeeper-mineru-") as output_dir:
-            self._run(pdf_path, Path(output_dir))
-            markdown_path = self._pick_markdown(Path(output_dir), pdf_path)
-            raw_markdown = markdown_path.read_text(encoding="utf-8")
-            content_list = self._load_content_list(markdown_path)
+        with tempfile.TemporaryDirectory(prefix="shopkeeper-mineru-") as temporary_dir:
+            output_dir = Path(temporary_dir)
+            self._run(pdf_path, output_dir)
+            extracted_dir = self._extract_zip(output_dir)
+            payload = self._load_payload(extracted_dir, pdf_path)
+            pages, markdown, page_offsets, images = self._rebuild_structure(
+                payload,
+                image_source_dir=extracted_dir,
+                staging_dir=self._resolve_staging_dir(digest),
+                file_hash=digest,
+            )
 
-        pages, markdown, page_offsets = self._rebuild_structure(
-            raw_markdown, content_list, file_name=pdf_path.name
-        )
         char_count = sum(len(page.text.strip()) for page in pages)
         empty_pages = sum(1 for page in pages if not page.text.strip())
         if char_count == 0:
@@ -124,10 +172,28 @@ class MineruParser(BaseParser):
             parse_method=self.method,
             parse_status=status,
             char_count=char_count,
+            images=images,
         )
-        if char_count > 0:
+        # 图片存在但没有持久化目录时，图片路径指向即将删除的临时目录，
+        # 写入缓存会产生「缓存命中但图片全丢」的坏状态；此时宁可不缓存。
+        if char_count > 0 and (self._image_staging_dir is not None or not images):
             self._cache.save(document, self.ENGINE_NAME, self._CACHE_DPI)
         return document
+
+    def _resolve_staging_dir(self, digest: str) -> Path | None:
+        """计算图片持久化目录。
+
+        Args:
+            digest: PDF 字节哈希。
+
+        Returns:
+            目录路径；未配置时为 None，图片只留在临时目录。
+        """
+        if self._image_staging_dir is None:
+            return None
+        # 转绝对路径后写入解析缓存：缓存可能在不同工作目录下被读取，
+        # 相对路径会因 cwd 变化而指向错误位置。
+        return (self._image_staging_dir / digest).resolve()
 
     def _run(self, pdf_path: Path, output_dir: Path) -> None:
         """执行 MinerU 命令。
@@ -141,15 +207,19 @@ class MineruParser(BaseParser):
         """
         command = [
             self._command,
-            "-p",
+            "parse",
             str(pdf_path),
             "-o",
             str(output_dir),
-            # auto 让 MinerU 自行判断是否需要 OCR；对纯文字 PDF 它也能处理，
-            # 但本项目只在扫描件上走这条路径。
-            "-m",
-            "auto",
+            # 必须显式 all：`mineru parse`（doclib）默认只解析前 10 页，
+            # 不写全量会把长手册的后半部分静默丢掉。
+            "-p",
+            "all",
+            "-f",
+            "zip",
         ]
+        if self._tier:
+            command.extend(["--tier", self._tier])
         try:
             completed = subprocess.run(
                 command,
@@ -169,125 +239,270 @@ class MineruParser(BaseParser):
             )
 
     @staticmethod
-    def _pick_markdown(output_dir: Path, pdf_path: Path) -> Path:
-        """从 MinerU 输出中挑选主 Markdown。
-
-        MinerU 会按输入文件名建子目录，并在不同模式下产出同名文件。
-        优先选与 PDF 同名的 Markdown，否则取体积最大的那个 —— 主文档
-        总比中间产物大。
+    def _extract_zip(output_dir: Path) -> Path:
+        """解压 MinerU 产出的 zip，返回解压目录。
 
         Args:
             output_dir: MinerU 输出根目录。
+
+        Returns:
+            解压后的目录。
+
+        Raises:
+            ParsingError: 未找到 zip 或压缩包损坏。
+        """
+        archives = list(output_dir.glob("*.zip"))
+        if not archives:
+            raise ParsingError(f"MinerU 未产出 zip：{output_dir}")
+        target = output_dir / "extracted"
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            with zipfile.ZipFile(archives[0]) as archive:
+                for member in archive.infolist():
+                    # 防止恶意 zip 用绝对路径或 `..` 写出目标目录。
+                    member_path = Path(member.filename)
+                    if member_path.is_absolute() or ".." in member_path.parts:
+                        continue
+                    archive.extract(member, target)
+        except (OSError, zipfile.BadZipFile) as error:
+            raise ParsingError(
+                f"MinerU 输出 zip 损坏：{archives[0]}（{error}）"
+            ) from error
+        return target
+
+    @staticmethod
+    def _load_payload(extracted_dir: Path, pdf_path: Path) -> dict[str, Any]:
+        """从解压目录读取 middle JSON。
+
+        Args:
+            extracted_dir: 解压目录。
             pdf_path: 输入 PDF。
 
         Returns:
-            主 Markdown 路径。
+            解析后的 JSON 对象。
 
         Raises:
-            ParsingError: 输出目录里没有 Markdown。
+            ParsingError: 输出缺失、不是合法 JSON 或缺少 pages 字段。
         """
-        candidates = list(output_dir.rglob("*.md"))
+        candidates = list(extracted_dir.rglob("middle_json.json"))
         if not candidates:
-            raise ParsingError(f"MinerU 未产出 Markdown：{pdf_path.name}")
-        same_name = [path for path in candidates if path.stem == pdf_path.stem]
-        if same_name:
-            return same_name[0]
-        return max(candidates, key=lambda path: path.stat().st_size)
-
-    @staticmethod
-    def _load_content_list(markdown_path: Path) -> list[dict[str, Any]] | None:
-        """读取与主 Markdown 同目录的 content_list。
-
-        Args:
-            markdown_path: 主 Markdown 路径。
-
-        Returns:
-            条目列表；文件不存在或格式不符时返回 None。
-        """
-        candidates = list(markdown_path.parent.glob("*_content_list.json"))
+            candidates = list(extracted_dir.rglob("*.json"))
         if not candidates:
-            return None
+            raise ParsingError(f"MinerU 未产出 JSON：{pdf_path.name}")
+        json_path = candidates[0]
         try:
-            payload = json.loads(candidates[0].read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return payload if isinstance(payload, list) else None
+            payload = json.loads(json_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise ParsingError(
+                f"MinerU 输出不是合法 JSON：{pdf_path.name}（{error}）"
+            ) from error
+        if not isinstance(payload, dict) or not isinstance(payload.get("pages"), list):
+            raise ParsingError(
+                f"MinerU 输出缺少 pages 字段：{pdf_path.name}；"
+                "请确认使用的是 MinerU 4.x 与 -f zip。"
+            )
+        return payload
 
-    @staticmethod
+    @classmethod
     def _rebuild_structure(
-        raw_markdown: str,
-        content_list: list[dict[str, Any]] | None,
+        cls,
+        payload: dict[str, Any],
         *,
-        file_name: str,
-    ) -> tuple[tuple[ParsedPage, ...], str, tuple[int, ...]]:
-        """恢复逐页文本、Markdown 与页偏移。
+        image_source_dir: Path,
+        staging_dir: Path | None,
+        file_hash: str,
+    ) -> tuple[
+        tuple[ParsedPage, ...],
+        str,
+        tuple[int, ...],
+        tuple[ParsedImage, ...],
+    ]:
+        """从 middle JSON 恢复逐页文本、Markdown、页偏移与图片。
 
         Args:
-            raw_markdown: MinerU 原始 Markdown。
-            content_list: content_list 条目；None 时退化为单页。
-            file_name: 文件名词，仅用于日志。
+            payload: MinerU 的 middle JSON。
+            image_source_dir: 解压目录，图片相对路径的根。
+            staging_dir: 图片持久化目录；None 时只保留临时路径。
+            file_hash: PDF 字节哈希，用于图片目录命名。
 
         Returns:
-            `(pages, markdown, page_offsets)`。
+            `(pages, markdown, page_offsets, images)`。
         """
-        if not content_list:
-            logger.warning(
-                "MinerU 未提供 content_list，页码将全部退化为 1",
-                file=file_name,
-            )
-            return (
-                (ParsedPage(page_no=1, text=raw_markdown),),
-                raw_markdown,
-                (0,),
-            )
-
-        grouped: dict[int, list[str]] = {}
-        for item in content_list:
-            page_index = int(item.get("page_idx", 0))
-            text = MineruParser._item_text(item)
-            if text:
-                grouped.setdefault(page_index, []).append(text)
-
-        if not grouped:
-            return (
-                (ParsedPage(page_no=1, text=raw_markdown),),
-                raw_markdown,
-                (0,),
-            )
-
         builder = MarkdownBuilder(body_font_size=None)
         pages: list[ParsedPage] = []
-        for page_index in range(max(grouped) + 1):
-            texts = grouped.get(page_index, [])
-            page_text = "\n".join(texts)
-            pages.append(ParsedPage(page_no=page_index + 1, text=page_text))
+        images: list[ParsedImage] = []
+
+        page_items = sorted(
+            payload.get("pages", []),
+            key=lambda item: int(item.get("page_idx", 0)),
+        )
+        for page_index, page_item in enumerate(page_items):
+            page_no = int(page_item.get("page_idx", page_index)) + 1
+            page_texts: list[str] = []
+            layout_lines: list[LayoutLine] = []
+            for block in page_item.get("blocks", []):
+                block_type = str(block.get("type", ""))
+                if block_type in _IGNORED_BLOCK_TYPES:
+                    continue
+
+                if block_type == _IMAGE_BLOCK_TYPE:
+                    image = cls._materialize_image(
+                        block,
+                        page_no=page_no,
+                        image_source_dir=image_source_dir,
+                        staging_dir=staging_dir,
+                        file_hash=file_hash,
+                    )
+                    if image is not None:
+                        images.append(image)
+                        # 用固定格式的占位行，编排层按 markdown_ref 定位替换。
+                        layout_lines.append(
+                            LayoutLine(
+                                text=f"![{image.image_id}]({image.markdown_ref})"
+                            )
+                        )
+                        caption = _image_caption(block)
+                        if caption:
+                            # 图注往往就是「图 1-1 内存条安装位置」这类高价值
+                            # 检索文本，不能因为图片单独处理就丢掉。
+                            page_texts.append(caption)
+                            layout_lines.append(LayoutLine(text=caption))
+                    continue
+
+                text = _block_text(block)
+                if not text:
+                    continue
+                page_texts.append(text)
+                level = _heading_level(block, text)
+                layout_lines.extend(_to_layout_lines(text, level))
+
+            pages.append(ParsedPage(page_no=page_no, text="\n".join(page_texts)))
             builder.start_page()
-            # MinerU 的文本条目可能本身已带 Markdown 标题语法，逐行交给
-            # builder 会二次加 `#`。这里先去掉行首标记，再由编号规则统一识别。
-            for line in page_text.splitlines():
-                builder.add_line(_as_layout_line(line))
+            for line in layout_lines:
+                builder.add_line(line)
 
         markdown, page_offsets = builder.build()
-        return tuple(pages), markdown, page_offsets
+        return tuple(pages), markdown, page_offsets, tuple(images)
 
-    @staticmethod
-    def _item_text(item: dict[str, Any]) -> str:
-        """提取 content_list 条目中的可读文本。"""
-        for key in ("text", "table_body", "latex"):
-            value = item.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-        captions: list[str] = []
-        for key in ("img_caption", "table_caption", "table_footnote"):
-            value = item.get(key)
-            if isinstance(value, list):
-                captions.extend(str(part) for part in value if str(part).strip())
-        return "\n".join(captions)
+    @classmethod
+    def _materialize_image(
+        cls,
+        block: dict[str, Any],
+        *,
+        page_no: int,
+        image_source_dir: Path,
+        staging_dir: Path | None,
+        file_hash: str,
+    ) -> ParsedImage | None:
+        """把 MinerU 图片复制到持久目录，返回图片记录。
+
+        Args:
+            block: MinerU 的 image 块。
+            page_no: 物理页码。
+            image_source_dir: 解压目录。
+            staging_dir: 持久化目录；None 时只返回临时路径。
+            file_hash: PDF 字节哈希。
+
+        Returns:
+            图片记录；路径缺失或后缀不支持时返回 None。
+        """
+        for item in block.get("content") or []:
+            if not isinstance(item, dict):
+                continue
+            relative_path = item.get("image_path")
+            if not isinstance(relative_path, str) or not relative_path:
+                continue
+            source = image_source_dir / relative_path
+            if not source.is_file() or source.suffix.lower() not in _IMAGE_SUFFIXES:
+                continue
+            block_index = int(block.get("index", 0))
+            image_id = f"p{page_no:03d}_i{block_index:03d}"
+            target = source
+            if staging_dir is not None:
+                staging_dir.mkdir(parents=True, exist_ok=True)
+                target = staging_dir / f"{image_id}{source.suffix.lower()}"
+                # 同一 PDF 重复解析时覆盖旧图，保证图片与最新版面一致。
+                shutil.copy2(source, target)
+            return ParsedImage(
+                image_id=image_id,
+                page_no=page_no,
+                markdown_ref=relative_path,
+                file_path=str(target),
+                bbox=tuple(float(value) for value in block.get("bbox", ())),
+            )
+        return None
 
 
-def _as_layout_line(text: str) -> LayoutLine:
-    """去掉 Markdown 标题前缀，转成版式行。"""
-    stripped = text.strip()
-    while stripped.startswith("#"):
-        stripped = stripped[1:]
-    return LayoutLine(text=stripped.strip())
+def _block_text(block: dict[str, Any]) -> str:
+    """提取一个块中的可读文本。
+
+    MinerU 的块内容是数组，同一个段落可能被拆成多个 text 片段（例如上标
+    被单独标记）。这里按原顺序直接拼接，避免把「H」与「3」拆成两行。
+    """
+    parts: list[str] = []
+    for item in block.get("content") or []:
+        if isinstance(item, dict):
+            text = _content_text(item.get("content"))
+            if text:
+                parts.append(text)
+        elif isinstance(item, str) and item.strip():
+            parts.append(item.strip())
+    return "\n".join(parts).strip()
+
+
+def _content_text(value: Any) -> str:
+    """把 content 字段转成文本，兼容字符串与嵌套数组两种形态。
+
+    目录块（index）的 content 是嵌套数组，必须递归展开，否则目录页会被
+    整块丢掉。
+    """
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, list):
+        return "".join(_content_text(item) for item in value).strip()
+    return ""
+
+
+def _image_caption(block: dict[str, Any]) -> str:
+    """提取图片块中的图注文本。
+
+    MinerU 把图注单独放在 `image_caption` 类型的 content 里。图注通常包含
+    「图 3-1 内存条安装位置」这类结构化信息，是图片内容之外最有检索价值的
+    文本；只保留图片占位行会把它丢掉。
+    """
+    captions: list[str] = []
+    for item in block.get("content") or []:
+        if not isinstance(item, dict) or item.get("type") != "image_caption":
+            continue
+        caption = _content_text(item.get("content"))
+        if caption:
+            captions.append(caption)
+    return " ".join(captions).strip()
+
+
+def _heading_level(block: dict[str, Any], text: str) -> int | None:
+    """判断块是否为标题并返回层级。
+
+    Args:
+        block: MinerU 块。
+        text: 块文本。
+
+    Returns:
+        标题层级；正文返回 None。
+    """
+    if block.get("type") != _TITLE_BLOCK_TYPE:
+        return None
+    level = block.get("level")
+    if isinstance(level, int) and 1 <= level <= 6:
+        return level
+    return infer_heading_level(text) or _DEFAULT_TITLE_LEVEL
+
+
+def _to_layout_lines(text: str, level: int | None) -> list[LayoutLine]:
+    """把块文本拆成版式行，标题层级只作用于第一行。"""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return []
+    result = [LayoutLine(text=lines[0], heading_level=level)]
+    result.extend(LayoutLine(text=line) for line in lines[1:])
+    return result

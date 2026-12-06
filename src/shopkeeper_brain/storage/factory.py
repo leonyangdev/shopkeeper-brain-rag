@@ -22,7 +22,9 @@ from shopkeeper_brain.exceptions import ConfigError
 from shopkeeper_brain.storage.base import BaseVectorStore
 from shopkeeper_brain.storage.graph_base import BaseGraphStore
 from shopkeeper_brain.storage.milvus_store import MilvusVectorStore
+from shopkeeper_brain.storage.minio_store import MinioObjectStore
 from shopkeeper_brain.storage.null_graph_store import NullGraphStore
+from shopkeeper_brain.storage.object_base import BaseObjectStore
 
 
 @lru_cache(maxsize=4)
@@ -111,3 +113,52 @@ def get_vector_store(settings: Settings | None = None) -> BaseVectorStore:
 def reset_vector_store_cache() -> None:
     """清除向量存储缓存。仅供测试使用。"""
     _build_vector_store.cache_clear()
+
+
+@lru_cache(maxsize=2)
+def _build_object_store(
+    endpoint: str,
+    access_key: str,
+    secret_key: str,
+    bucket: str,
+    secure: bool,
+    public_base_url: str,
+) -> BaseObjectStore:
+    """按配置构造图片对象存储。
+
+    参数取原始值而非 `Settings`，理由与向量存储工厂相同：保证缓存键
+    可哈希且语义明确。
+    """
+    return MinioObjectStore(
+        endpoint=endpoint,
+        access_key=access_key,
+        secret_key=secret_key,
+        bucket=bucket,
+        secure=secure,
+        public_base_url=public_base_url,
+    )
+
+
+def get_object_store(settings: Settings | None = None) -> BaseObjectStore:
+    """获取图片对象存储实例。
+
+    Args:
+        settings: 配置。省略时使用全局单例。
+
+    Returns:
+        MinIO 对象存储。同一进程内复用同一客户端。
+    """
+    resolved = settings or get_settings()
+    return _build_object_store(
+        resolved.minio_endpoint,
+        resolved.minio_access_key,
+        resolved.minio_secret_key,
+        resolved.minio_bucket,
+        resolved.minio_secure,
+        resolved.minio_public_base_url,
+    )
+
+
+def reset_object_store_cache() -> None:
+    """清除对象存储缓存。仅供测试使用。"""
+    _build_object_store.cache_clear()

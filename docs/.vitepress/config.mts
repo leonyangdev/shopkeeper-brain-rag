@@ -49,6 +49,7 @@ export default defineConfig({
           items: [
             { text: '总览', link: '/architecture/overview' },
             { text: 'Indexing Pipeline', link: '/architecture/indexing' },
+            { text: '切片策略（v2.1）', link: '/architecture/chunking-strategy' },
             { text: '元数据设计', link: '/architecture/metadata' }
           ]
         }

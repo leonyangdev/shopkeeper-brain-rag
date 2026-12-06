@@ -244,6 +244,23 @@ def main(argv: list[str] | None = None) -> int:
             for question in selected
             if question.answerable and not question.expected_chunk_ids
         ],
+        pipeline_config={
+            "parser_strategy": settings.parser_strategy,
+            "mineru_tier": settings.mineru_tier,
+            "image_vision_enabled": settings.image_vision_enabled,
+            "chunk_strategy": settings.chunk_strategy,
+            "chunk_size": (
+                settings.best_practice_chunk_size
+                if settings.chunk_strategy == "best_practice"
+                else settings.chunk_size
+            ),
+            "chunk_overlap": (
+                settings.best_practice_chunk_overlap
+                if settings.chunk_strategy == "best_practice"
+                else settings.chunk_overlap
+            ),
+            "embedding_model": settings.embedding_model,
+        },
     )
     output = args.output or (
         settings.eval_report_dir

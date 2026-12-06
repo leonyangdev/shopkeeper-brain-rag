@@ -17,7 +17,7 @@
 | 发现与分组 | 文字层探测、doc_id 去重 | `TextLayerDetector`、`evaluation_source_doc_id` | 目录 → 文档组 |
 | 解析 | 解析策略 + 三种解析器 | `AutoDocumentParser`、`PymupdfParser`、`RapidOcrParser`、`MineruParser` | PDF → `ParsedDocument` |
 | 元数据 | 文件名推断 + 多型号合并 | `extract_file_metadata`、`merge_file_metadata` | 文件名 → `DocumentMetadata` |
-| 切片 | 标题感知递归切分 | `RecursiveChunker` | `ParsedDocument` → `list[Chunk]` |
+| 切片 | 策略可插拔（见[切片策略](./chunking-strategy.md)） | `RecursiveChunker`、`BestPracticeChunker` | `ParsedDocument` → `list[Chunk]` |
 | 实体抽取 | 阶段 5 预留，当前空实现 | `NullEntityExtractor` | `list[Chunk]` → 同长度 `entity_ids` |
 | 向量化 | BGE-M3 本地推理 | `BgeM3Embedder` | 文本 → 1024 维稠密向量 |
 | 存储 | Milvus 建表、删除、写入 | `MilvusVectorStore` | `ChunkRecord` → Milvus row |

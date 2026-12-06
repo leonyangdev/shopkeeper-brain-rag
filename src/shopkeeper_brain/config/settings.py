@@ -82,10 +82,21 @@ class Settings(BaseSettings):
     # 可临时开启。
     intermediate_dump_enabled: bool = False
     intermediate_dump_dir: Path = Path("data/intermediates")
+    # 解析策略：
+    # - auto：按文字层自动路由（v2.0 默认，行为不变）
+    # - text_layer：强制 PyMuPDF
+    # - ocr：强制 OCR 引擎
+    # - mineru：全量走 MinerU（v2.1 新增，适合 MinerU 还原表格/版面更好的场景）
     parser_strategy: str = "auto"
     # 默认 RapidOCR：随依赖安装、开箱可用。MinerU 表格还原更强，但需单独安装，
     # 安装后把这里改成 mineru 即可，工厂会自动切换。
     ocr_engine: str = "rapidocr"
+    # MinerU 的 CLI 名、超时与解析档位。`mineru-kit` 是无状态批处理入口，
+    # 默认解析全部页面；`mineru` 是文档库入口，默认只解析前 10 页。
+    # 档位必须与本地已下载的模型匹配，空字符串表示交给 CLI 自动选择。
+    mineru_command: str = "mineru-kit"
+    mineru_timeout_seconds: int = Field(default=1800, gt=0)
+    mineru_tier: str = "standard"
     # 关闭后扫描件会被跳过而不是失败，用于「只重建文字层部分」的快速迭代。
     ocr_enabled: bool = True
     # 200 DPI 是扫描件 OCR 的常用折中：小字识别率够用，耗时可控。
@@ -93,13 +104,47 @@ class Settings(BaseSettings):
     # 置信度低于该值的文本框直接丢弃，减少 OCR 噪声进入检索语料。
     ocr_min_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
 
+    # ── 图片增强（v2.1） ──
+    # 图片不进向量库、不单独成 chunk：解析后由视觉模型生成标题与描述，
+    # 上传 MinIO，再把地址写回 Markdown，随正文切片一起检索与展示。
+    image_staging_dir: Path = Path("data/images")
+    # 默认关闭：不装视觉模型的环境仍按 v2.0 行为运行，图片保留原始引用。
+    image_vision_enabled: bool = False
+    image_vision_model: str = "mlx-community/Qwen2.5-VL-7B-Instruct-4bit"
+    image_vision_max_tokens: int = Field(default=512, gt=0)
+    # 小于该尺寸的图片多为图标/装饰线，描述它们只会制造检索噪声。
+    image_min_width: int = Field(default=80, ge=0)
+    image_min_height: int = Field(default=80, ge=0)
+    # 上传前统一压到该宽度以内，控制 MinIO 体积与前端加载时间。
+    image_max_width: int = Field(default=1600, gt=0)
+    image_jpeg_quality: int = Field(default=88, ge=1, le=100)
+
+    # ── MinIO 对象存储（图片） ──
+    # 复用 Milvus 编排里的 MinIO 实例，新增 shopkeeper-images 桶并设为公开只读，
+    # 前端才能直接用 URL 展示图片，而不必每次请求后端签发临时地址。
+    minio_endpoint: str = "localhost:9000"
+    minio_access_key: str = "minioadmin"
+    minio_secret_key: str = "minioadmin"
+    minio_bucket: str = "shopkeeper-images"
+    minio_secure: bool = False
+    minio_public_base_url: str = "http://localhost:9000"
+
     # ── 多租户（预留，阶段 1 恒为 default） ──
     default_tenant_id: str = "default"
 
     # ── 切片 ──
+    # 默认策略 recursive 的参数，默认值与 v2.0 一致。
     chunk_size: int = Field(default=500, gt=0)
     chunk_overlap: int = Field(default=80, ge=0)
+    # 切片策略名，必须已在 chunking 注册表中注册。
+    # 内置：recursive（默认）、best_practice（v2.1 新增）。
     chunk_strategy: str = "recursive"
+    # best_practice 策略的独立参数，默认值来自参考脚本的实验结论。
+    # 与默认策略分开配置：切换策略不应改动原有调参值，两套规则的上限
+    # 也不该互相绑死。
+    best_practice_chunk_size: int = Field(default=300, gt=0)
+    best_practice_chunk_overlap: int = Field(default=30, ge=0)
+    best_practice_min_chunk_size: int = Field(default=80, ge=0)
 
     # ── 检索参数 ──
     dense_top_k: int = Field(default=30, gt=0)

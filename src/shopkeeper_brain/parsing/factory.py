@@ -17,6 +17,7 @@ from shopkeeper_brain.config.settings import Settings
 from shopkeeper_brain.exceptions import ConfigError
 from shopkeeper_brain.parsing.auto_parser import AutoDocumentParser
 from shopkeeper_brain.parsing.base import BaseDocumentParser
+from shopkeeper_brain.parsing.mineru_document_parser import MineruDocumentParser
 from shopkeeper_brain.parsing.mineru_parser import MineruParser
 from shopkeeper_brain.parsing.parsed_cache import ParsedCache
 from shopkeeper_brain.parsing.pymupdf_parser import PymupdfParser
@@ -26,7 +27,7 @@ from shopkeeper_brain.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-_VALID_STRATEGIES = {"auto", "text_layer", "ocr"}
+_VALID_STRATEGIES = {"auto", "text_layer", "ocr", "mineru"}
 _VALID_OCR_ENGINES = {"mineru", "rapidocr"}
 
 
@@ -53,6 +54,28 @@ def build_document_parser(settings: Settings) -> BaseDocumentParser:
         )
 
     cache = ParsedCache(settings.parsed_dir)
+
+    # 全量 MinerU 是独立策略：不构造 AutoDocumentParser，避免它的路由逻辑
+    # 与「用户明确要求 MinerU」冲突。MinerU 缺失时直接报错而不是回退 ——
+    # 静默换引擎会让表格还原效果的评估失真。
+    if settings.parser_strategy == "mineru":
+        if not MineruParser.is_available(settings.mineru_command):
+            raise ConfigError(
+                f"未找到 MinerU 命令 `{settings.mineru_command}`，"
+                "请安装 MinerU 或将 PARSER_STRATEGY 改回 auto。"
+            )
+        return MineruDocumentParser(
+            detector=TextLayerDetector(),
+            parser=MineruParser(
+                cache=cache,
+                command=settings.mineru_command,
+                timeout_seconds=settings.mineru_timeout_seconds,
+                tier=settings.mineru_tier,
+                image_staging_dir=settings.image_staging_dir,
+            ),
+            cache=cache,
+        )
+
     ocr_parser = _build_ocr_parser(settings, cache)
 
     return AutoDocumentParser(
@@ -82,8 +105,14 @@ def _build_ocr_parser(
         ConfigError: 选择的引擎不可用且没有可用回退。
     """
     if settings.ocr_engine == "mineru":
-        if MineruParser.is_available():
-            return MineruParser(cache)
+        if MineruParser.is_available(settings.mineru_command):
+            return MineruParser(
+                cache,
+                command=settings.mineru_command,
+                timeout_seconds=settings.mineru_timeout_seconds,
+                tier=settings.mineru_tier,
+                image_staging_dir=settings.image_staging_dir,
+            )
         logger.warning(
             "未找到 MinerU，回退到 RapidOCR。"
             "若需要表格结构识别，请安装 MinerU 后重启。",

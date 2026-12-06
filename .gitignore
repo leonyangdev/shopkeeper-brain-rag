@@ -8,6 +8,9 @@ data/parsed/
 data/uploads/
 data/cache/
 data/intermediates/
+data/images/
+data/models/
+.mineru-service.lock
 
 # ──────────────────────────────────────────────────────────────
 # Python

@@ -64,6 +64,7 @@ def build_report(
     outcomes: list[QueryOutcome],
     top_k: int,
     annotation_gaps: list[dict[str, str]] | None = None,
+    pipeline_config: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """构建指标报告。
 
@@ -75,6 +76,9 @@ def build_report(
         top_k: 召回深度。
         annotation_gaps: 有证据但索引未覆盖、因此未计分的题目。
             必须写进报告，否则「少了几道题」会悄悄改变分母。
+        pipeline_config: 解析/切片/图片增强等非消融配置快照。
+            `config_fingerprint` 只覆盖消融开关，无法区分「换了切分策略」
+            或「开启 MinerU」；不记录这些，两次报告就没法解释差异来源。
 
     Returns:
         可直接 JSON 序列化的报告字典。
@@ -101,6 +105,7 @@ def build_report(
         "dimension_counts": dimension_counts,
         "ablation_config": ablation.as_dict(),
         "config_fingerprint": ablation.fingerprint(),
+        "pipeline_config": pipeline_config or {},
         "metrics": {
             "overall": overall.as_dict(),
             "by_dimension": {

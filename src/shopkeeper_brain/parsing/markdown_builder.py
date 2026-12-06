@@ -34,11 +34,16 @@ class LayoutLine:
         text: 行文本。
         font_size: 该行最大字号。OCR 无法提供时为 None。
         bold: 该行是否包含加粗字体。
+        heading_level: 解析器已确定的标题层级（1~6）。为 None 时由
+            `infer_heading_level` 根据字号与编号推断。MinerU 这类输出
+            原生 Markdown 的引擎可以直接沿用它的 `#` 层级，避免把
+            「产品简介」这种无编号标题误判为正文。
     """
 
     text: str
     font_size: float | None = None
     bold: bool = False
+    heading_level: int | None = None
 
 
 def estimate_body_font_size(
@@ -94,12 +99,18 @@ class MarkdownBuilder:
         text = line.text.strip()
         if not text:
             return
-        level = infer_heading_level(
-            text,
-            font_size=line.font_size,
-            body_font_size=self._body_font_size,
-            bold=line.bold,
-        )
+        if line.heading_level is not None:
+            # 解析器已给出确定层级时直接采用，不再用字号/编号猜测。
+            # 这条路径只影响 MinerU（它输出原生 Markdown 标题），
+            # PyMuPDF 与 RapidOCR 不设置该字段，行为与以前一致。
+            level = max(1, min(line.heading_level, 6))
+        else:
+            level = infer_heading_level(
+                text,
+                font_size=line.font_size,
+                body_font_size=self._body_font_size,
+                bold=line.bold,
+            )
         rendered = f"{'#' * level} {text}" if level else text
         self._parts.append(rendered)
         self._parts.append("\n")

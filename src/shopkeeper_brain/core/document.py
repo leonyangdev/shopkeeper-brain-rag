@@ -44,6 +44,37 @@ class ParsedPage:
 
 
 @dataclass(frozen=True)
+class ParsedImage:
+    """解析阶段从 PDF 中抽出的图片。
+
+    图片本身不进入向量库，也不单独成 chunk；它由后续编排层交给视觉模型
+    生成标题与描述、上传对象存储，再把地址写回 Markdown，随正文切片一起
+    被检索和展示。
+
+    Args:
+        image_id: 文档内稳定的图片 ID，格式 `p{page_no:03d}_i{block_index:03d}`。
+            用页码 + 版面块序号而非随机 ID，保证同一 PDF 重复解析得到相同键，
+            图片描述缓存才能命中。
+        page_no: 物理页码，从 1 开始。
+        markdown_ref: MinerU Markdown 中的原始相对路径（如
+            `images/page_3_image_9.jpg`），用于在 Markdown 中定位并替换。
+        file_path: 解析后落盘的绝对路径。缓存命中时直接指向该文件。
+        bbox: 版面坐标 `(x0, y0, x1, y1)`，归一化到 0~1。保留它是为了
+            后续做图片裁剪、前端高亮或按区域重排时不必重新解析 PDF。
+        width: 图片像素宽，0 表示未知。
+        height: 图片像素高，0 表示未知。
+    """
+
+    image_id: str
+    page_no: int
+    markdown_ref: str
+    file_path: str
+    bbox: tuple[float, float, float, float] = ()
+    width: int = 0
+    height: int = 0
+
+
+@dataclass(frozen=True)
 class ParsedDocument:
     """一份文档的解析产物，尚未分配 doc_id。
 
@@ -63,6 +94,8 @@ class ParsedDocument:
         parse_method: 实际使用的解析方式。
         parse_status: 解析质量状态。
         char_count: 全文有效字符数，用于快速判断是否解析失败（接近 0 即异常）。
+        images: 从 PDF 中抽出的图片。默认空元组，让不产出图片的解析器
+            （PyMuPDF / RapidOCR）无需改动。
     """
 
     file_name: str
@@ -73,6 +106,7 @@ class ParsedDocument:
     page_offsets: tuple[int, ...] = ()
     parse_status: ParseStatus = ParseStatus.SUCCESS
     char_count: int = 0
+    images: tuple[ParsedImage, ...] = ()
 
     @property
     def page_count(self) -> int:

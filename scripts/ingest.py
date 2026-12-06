@@ -20,6 +20,14 @@ Data Ingestion Pipeline（数据摄取管道）
     uv run python scripts/ingest.py data/raw --limit 3
     # 导出分组/解析/切片/向量化中间产物，用于排查上游质量问题
     uv run python scripts/ingest.py data/raw --dump-intermediates
+    # v2.1：全量使用 MinerU 解析 + 最佳实践切片 + 图片视觉增强
+    # 需先安装 mineru、下载本地 Qwen2.5-VL，并启动 MinIO
+    # 图片不进向量库，标题/描述/URL 写回 Markdown，随正文切片一起检索与展示
+    PARSER_STRATEGY=mineru CHUNK_STRATEGY=best_practice IMAGE_VISION_ENABLED=true \
+        uv run python scripts/ingest.py data/raw --recreate
+    # v2.1：只切换切片策略，解析仍走原来的文字层自动路由
+    CHUNK_STRATEGY=best_practice \
+        uv run python scripts/ingest.py data/raw --dry-run --limit 3
 """
 
 import argparse
@@ -27,12 +35,14 @@ import sys
 from pathlib import Path
 
 from shopkeeper_brain.chunking.factory import build_chunker
-from shopkeeper_brain.config.settings import get_settings
+from shopkeeper_brain.config.settings import Settings, get_settings
 from shopkeeper_brain.embedding.factory import get_embedder
+from shopkeeper_brain.image_processing.factory import get_image_describer
 from shopkeeper_brain.knowledge_graph.factory import get_entity_extractor
 from shopkeeper_brain.parsing.factory import build_document_parser
+from shopkeeper_brain.pipeline.image_enrichment import ImageEnricher
 from shopkeeper_brain.pipeline.indexing import IndexingPipeline, IndexingReport
-from shopkeeper_brain.storage.factory import get_vector_store
+from shopkeeper_brain.storage.factory import get_object_store, get_vector_store
 from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
 
 logger = get_logger(__name__)
@@ -126,6 +136,31 @@ def _log_report(report: IndexingReport) -> None:
     )
 
 
+def _build_image_enricher(
+    settings: Settings,
+    *,
+    dry_run: bool,
+) -> ImageEnricher | None:
+    """按配置构造图片增强器。
+
+    dry-run 下不构造：图片增强会上传 MinIO，属于外部副作用，
+    试运行应当保持只读。
+    """
+    if dry_run or not settings.image_vision_enabled:
+        return None
+    describer = get_image_describer(settings)
+    if describer is None:
+        return None
+    return ImageEnricher(
+        describer,
+        get_object_store(settings),
+        min_width=settings.image_min_width,
+        min_height=settings.image_min_height,
+        max_width=settings.image_max_width,
+        jpeg_quality=settings.image_jpeg_quality,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     """入口。
 
@@ -154,6 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         recreate=args.recreate,
         dry_run=args.dry_run,
         ocr=not args.no_ocr,
+        image_vision=settings.image_vision_enabled,
         intermediate_dump=str(dump_dir) if dump_dir else None,
     )
 
@@ -167,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
         skip_scanned=args.no_ocr,
         dry_run=args.dry_run,
         intermediate_dump_dir=dump_dir,
+        image_enricher=_build_image_enricher(settings, dry_run=args.dry_run),
     )
     report = pipeline.index_path(
         target,
