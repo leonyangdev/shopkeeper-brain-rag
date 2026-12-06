@@ -14,6 +14,7 @@
 """
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi.responses import FileResponse
 
 from shopkeeper_brain.api.deps import ApiContainer, get_container
 from shopkeeper_brain.api.errors import ok
@@ -99,6 +100,29 @@ def get_document(
     """查询文档详情。"""
     item: DocumentItem = container.document_service.get_document(doc_id)
     return ok(DocumentDetailData(item=item).model_dump())
+
+
+@router.get(
+    "/{doc_id}/file",
+    summary="在线阅读原始 PDF",
+    description=(
+        "返回文档的原始 PDF。`Content-Disposition: inline` 让浏览器直接渲染，"
+        "前端用 iframe 嵌入即可在线阅读；原始文件已被移动或删除时返回 404。"
+    ),
+    responses={404: {"model": ErrorResponse, "description": "文档或原始文件不存在"}},
+)
+def read_document_file(
+    doc_id: str,
+    container: ApiContainer = Depends(get_container),
+) -> FileResponse:
+    """返回原始 PDF 文件。"""
+    path, file_name = container.document_service.resolve_source_path(doc_id)
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename=file_name,
+        content_disposition_type="inline",
+    )
 
 
 @router.delete(

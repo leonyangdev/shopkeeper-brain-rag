@@ -123,6 +123,16 @@ export async function deleteDocument(
   );
 }
 
+/**
+ * 原始 PDF 的在线阅读地址。
+ *
+ * 返回 URL 而不是 Blob：浏览器内置的 PDF 阅读器需要直接拿到可被 iframe
+ * 加载的地址，走 fetch 会丢掉 Range 请求与内置工具栏。
+ */
+export function getDocumentFileUrl(docId: string): string {
+  return `${API_BASE}/api/v1/documents/${encodeURIComponent(docId)}/file`;
+}
+
 export async function retrieve(
   query: string,
   options?: {

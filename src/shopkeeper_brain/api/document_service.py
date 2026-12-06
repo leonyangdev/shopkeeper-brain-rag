@@ -249,6 +249,44 @@ class DocumentService:
                 return item
         raise ApiError("DOCUMENT_NOT_FOUND", f"文档不存在：{doc_id}", 404)
 
+    def resolve_source_path(self, doc_id: str) -> tuple[Path, str]:
+        """定位文档的原始 PDF，用于在线阅读。
+
+        为什么按文件名反查而不是记录路径：向量库只存切片与元数据，没有
+        「原始文件在哪」这一列；doc_id 由内容与文本层算出，与上传时的目录名
+        （文件哈希）无关。文件名取自向量库的文档记录，相当于白名单，因此
+        不会把任意路径暴露给调用方。
+
+        查找顺序是先上传目录、再语料目录：上传的文件是使用者明确要求入库的，
+        语料目录里的同名文件可能是旧版本。
+
+        Args:
+            doc_id: 文档 ID。
+
+        Returns:
+            （文件路径, 文件名）。
+
+        Raises:
+            ApiError: 文档不存在，或原始文件已被移动或删除。
+        """
+        item = self.get_document(doc_id)
+        names = {name for name in item.file_names if name}
+        if not names:
+            raise ApiError("SOURCE_NOT_FOUND", "该文档没有记录原始文件名", 404)
+
+        for root in (self._settings.upload_dir, self._settings.raw_docs_dir):
+            if not root.exists():
+                continue
+            for path in sorted(root.rglob("*.pdf")):
+                if path.name in names:
+                    return path, path.name
+
+        raise ApiError(
+            "SOURCE_NOT_FOUND",
+            "未找到原始 PDF 文件，可能已被移动或删除",
+            404,
+        )
+
     def delete_document(self, doc_id: str) -> DeleteDocumentData:
         """物理删除文档及其全部切片。
 

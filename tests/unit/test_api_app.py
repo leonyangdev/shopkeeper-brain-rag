@@ -5,7 +5,9 @@
 """
 
 import json
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -71,6 +73,10 @@ class FakeVectorStore:
 class FakeDocumentService:
     """文档服务替身：固定返回一份文档，重复上传抛 409。"""
 
+    def __init__(self) -> None:
+        self._source_dir = Path(tempfile.mkdtemp())
+        (self._source_dir / "manual.pdf").write_bytes(b"%PDF-1.4 fake")
+
     def upload(self, file_name: str, content: bytes):
         if file_name == "new.pdf":
             return UploadData(
@@ -103,6 +109,11 @@ class FakeDocumentService:
 
     def delete_document(self, doc_id: str) -> DeleteDocumentData:
         return DeleteDocumentData(doc_id=doc_id, deleted_chunks=42)
+
+    def resolve_source_path(self, doc_id: str) -> tuple[Path, str]:
+        if doc_id != "doc-1":
+            raise ApiError("DOCUMENT_NOT_FOUND", f"文档不存在：{doc_id}", 404)
+        return self._source_dir / "manual.pdf", "manual.pdf"
 
     @staticmethod
     def _item() -> DocumentItem:
@@ -333,3 +344,23 @@ def test_validation_error_is_unified(client: TestClient) -> None:
     body = response.json()
     assert body["code"] == "VALIDATION_ERROR"
     assert body["trace_id"]
+
+
+def test_read_document_file_returns_inline_pdf(client: TestClient) -> None:
+    """在线阅读必须返回 PDF 字节并用 inline 渲染，而不是触发下载。"""
+    response = client.get("/api/v1/documents/doc-1/file")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"].startswith("inline")
+    assert response.content.startswith(b"%PDF")
+
+
+def test_read_document_file_returns_404_for_unknown_document(
+    client: TestClient,
+) -> None:
+    """未知文档必须走统一错误壳，而不是把文件路径暴露给调用方。"""
+    response = client.get("/api/v1/documents/unknown/file")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "DOCUMENT_NOT_FOUND"

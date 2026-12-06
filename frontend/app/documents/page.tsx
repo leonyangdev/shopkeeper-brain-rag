@@ -1,6 +1,15 @@
 "use client";
 
-import { AlertCircle, FileUp, RefreshCw, Search, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  BookOpen,
+  ExternalLink,
+  FileUp,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +20,7 @@ import {
   deleteDocument,
   describeError,
   getDocument,
+  getDocumentFileUrl,
   listDocuments,
   uploadDocument,
 } from "@/lib/api";
@@ -34,6 +44,7 @@ export default function DocumentsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [upload, setUpload] = useState<UploadState | null>(null);
+  const [reading, setReading] = useState<DocumentItem | null>(null);
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = useCallback(async (targetPage: number, search: string) => {
@@ -64,6 +75,16 @@ export default function DocumentsPage() {
     },
     [],
   );
+
+  // 阅读器占满整屏，Esc 关闭比找右上角的按钮更顺手。
+  useEffect(() => {
+    if (!reading) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setReading(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [reading]);
 
   const startPolling = (docId: string, name: string) => {
     if (pollTimer.current) clearInterval(pollTimer.current);
@@ -264,6 +285,14 @@ export default function DocumentsPage() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      onClick={() => setReading(document)}
+                    >
+                      <BookOpen className="size-4" />
+                      阅读
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       className="text-muted-foreground hover:text-rose-600"
                       onClick={() => void handleDelete(document)}
                     >
@@ -296,6 +325,53 @@ export default function DocumentsPage() {
           </Button>
         </div>
       </div>
+
+      {reading && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 sm:p-8"
+          onClick={() => setReading(null)}
+        >
+          <div
+            className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-card shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-medium">
+                  {reading.file_names[0] ?? reading.doc_id}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  原始 PDF · {reading.chunk_count} 个切片
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <a
+                  href={getDocumentFileUrl(reading.doc_id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <ExternalLink className="size-3.5" />
+                  新窗口打开
+                </a>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="关闭阅读"
+                  onClick={() => setReading(null)}
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+            </header>
+            <iframe
+              src={getDocumentFileUrl(reading.doc_id)}
+              title={`原始文档：${reading.file_names[0] ?? reading.doc_id}`}
+              className="min-h-0 flex-1 border-0 bg-muted/30"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
