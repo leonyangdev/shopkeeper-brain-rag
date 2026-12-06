@@ -16,6 +16,8 @@
     uv run python scripts/eval_retrieval.py --disable rerank --top-k 10
     # 指定报告路径，便于阶段对比时并排保存两份结果
     uv run python scripts/eval_retrieval.py --output data/eval/reports/baseline_phase2.json
+    # 只评测指定题号（用于跨版本同题集对比）；每行一个题号，# 开头为注释
+    uv run python scripts/eval_retrieval.py --ids-file data/eval/annotation/v2_scored_ids.txt
     # 跳过预热：首次模型加载会计入延迟，只有在乎冷启动耗时时才这样用
     uv run python scripts/eval_retrieval.py --no-warmup
 
@@ -77,6 +79,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         default=None,
         help="最多评测多少题，用于冒烟测试",
+    )
+    parser.add_argument(
+        "--ids-file",
+        type=Path,
+        default=None,
+        help="只评测文件中的题号（每行一个），用于跨版本同题集对比",
     )
     parser.add_argument(
         "--top-k",
@@ -146,13 +154,24 @@ def select_questions(
     *,
     split: str,
     limit: int | None,
+    ids_file: Path | None = None,
 ) -> list[EvalQuestion]:
-    """按划分与数量筛选题目。"""
+    """按划分、题号白名单与数量筛选题目。"""
     selected = (
         questions
         if split == "all"
         else [question for question in questions if question.split == split]
     )
+    if ids_file is not None:
+        wanted = {
+            line.strip()
+            for line in ids_file.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        }
+        selected = [question for question in selected if question.question_id in wanted]
+        missing = wanted - {question.question_id for question in selected}
+        if missing:
+            raise ValueError(f"题号文件中以下题目不在评测集：{sorted(missing)}")
     if limit is not None:
         selected = selected[:limit]
     return selected
@@ -211,12 +230,19 @@ def main(argv: list[str] | None = None) -> int:
 
     eval_path = args.eval_set or settings.eval_set_path
     questions = load_eval_set(eval_path)
-    selected = select_questions(questions, split=args.split, limit=args.limit)
-    # 只有完整跑 all 且未截断时才要求 PLAN 的 80 题分布；
-    # dev 子集与冒烟测试强行要求完整分布只会让调试无法进行。
+    selected = select_questions(
+        questions,
+        split=args.split,
+        limit=args.limit,
+        ids_file=args.ids_file,
+    )
+    # 只有完整跑 all 且未截断、未按题号过滤时才要求 PLAN 的 80 题分布；
+    # dev 子集、冒烟测试与同题集对比强行要求完整分布只会让评测无法进行。
     validate_eval_set(
         selected,
-        require_full_distribution=args.split == "all" and args.limit is None,
+        require_full_distribution=(
+            args.split == "all" and args.limit is None and args.ids_file is None
+        ),
     )
 
     pipeline = build_pipeline(
@@ -260,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
                 else settings.chunk_overlap
             ),
             "embedding_model": settings.embedding_model,
+            "question_ids_file": str(args.ids_file) if args.ids_file else None,
         },
     )
     output = args.output or (
