@@ -18,11 +18,16 @@
 > 阶段 0 落地 `core/`、`config/`、`utils/` 与空对象实现；阶段 1 落地
 > `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与
 > `pipeline/indexing.py`；阶段 2 落地 `retrieval/`（稠密）、`generation/`、
-> `knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`。
+> `knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；
 > 阶段 2.1 把解析切到 MinerU、切片切到 `best_practice`，并新增
-> `image_processing/` 与图片增强；融合、精排、查询理解随阶段 3~6 补齐。
-> 索引链路细节见 [Indexing Pipeline](/architecture/indexing)，v2.1 的取舍见
-> [阶段 2.1](/phases/phase-2.1)。
+> `image_processing/` 与图片增强。
+>
+> 阶段 3 已落地 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/` 与
+> `query/`，读路径补齐为「可选改写 → 稠密+稀疏召回 → RRF → 精排」。图谱与
+> 自修正仍分别留到阶段 5/6，API 留到阶段 4。索引链路细节见
+> [Indexing Pipeline](/architecture/indexing)，v2.1 的取舍见
+> [阶段 2.1](/phases/phase-2.1)，阶段 3 的实测见
+> [阶段 3](/phases/phase-3)。
 
 ## 两条流水线
 
@@ -49,8 +54,27 @@ Qwen2.5-VL 生成标题与描述，上传 MinIO，再把 URL 与描述写回 Mar
 
 BGE-M3 一次前向同时输出稠密（1024 维）与稀疏（250002 维词表上的 lexical
 weight）。稠密负责语义相近（「机器不转了」匹配「设备无法启动」），稀疏负责
-精确命中（型号、故障码、规格数值）。两者量纲完全不同，因此融合必须用只看
-排名的 RRF，而不是加权求和。
+精确命中（型号、故障码、规格数值）。两者量纲完全不同，因此融合用只看排名
+的 RRF，而不是直接加权求和。
+
+## 阶段 3 的读路径
+
+| 步骤 | 做什么 | 关闭后的降级 |
+|---|---|---|
+| 查询理解 | 可选 LLM 改写（型号消歧）或 HyDE（生成假设段落） | 直接用原问题 |
+| 多路召回 | 稠密 + 稀疏并行，各路取 top-k | 只留有命中的路 |
+| 融合 | RRF 打分合并，同 chunk 分数相加 | 按各路名次交错拼接 |
+| 精排 | cross-encoder 对融合候选逐对打分 | `NoopReranker` 透传 |
+| 生成 | 取精排 top-5 作为上下文，答案带页码引用 | 同左 |
+
+**精排始终使用原始问题**，改写与 HyDE 只影响召回；否则生成的假设文本会把
+精排带偏。开关全部在 `pipeline/rag.py` 生效，能力层不知道自己在消融矩阵的
+哪一组。
+
+阶段 3 的实测结论：稀疏召回最便宜（+4.73 pp Recall@5，+86 ms）；RRF 默认
+没有跑赢简单交错；精排增益最大（+7.96 pp）但延迟约 13 倍；查询改写当前语料
+无收益；HyDE 对单跳有效却严重伤害型号题。默认推荐 D（混合召回 + RRF + 精排），
+详见[阶段 3](/phases/phase-3)。
 
 ## 预留的设计
 

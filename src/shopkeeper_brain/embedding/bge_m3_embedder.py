@@ -19,6 +19,7 @@
 """
 
 import inspect
+import threading
 from pathlib import Path
 
 from shopkeeper_brain.config.constants import EMBEDDING_DIM
@@ -76,6 +77,11 @@ class BgeM3Embedder(BaseEmbedder):
         self._batch_size = batch_size
         self._max_length = max_length
         self._model: object | None = None
+        # 多路召回会在线程池里同时调用稠密与稀疏编码。MPS 上的 PyTorch
+        # 推理不是线程安全的：并发调用会出现
+        # `Destination NDArray and Accumulator NDArray cannot have different
+        # datatype` 之类的断言崩溃。锁只包住模型推理，Milvus 检索仍可并行。
+        self._inference_lock = threading.Lock()
 
     @property
     def dimension(self) -> int:
@@ -151,16 +157,19 @@ class BgeM3Embedder(BaseEmbedder):
                 sparse_vectors=() if with_sparse else None,
             )
 
-        model = self._ensure_model()
         try:
-            output = model.encode(
-                texts,
-                batch_size=self._batch_size,
-                max_length=self._max_length,
-                return_dense=True,
-                return_sparse=with_sparse,
-                return_colbert_vecs=False,
-            )
+            # 锁内同时完成加载与推理：否则两个线程可能同时进入
+            # `_ensure_model`，把数百 MB 的模型加载两遍。
+            with self._inference_lock:
+                model = self._ensure_model()
+                output = model.encode(
+                    texts,
+                    batch_size=self._batch_size,
+                    max_length=self._max_length,
+                    return_dense=True,
+                    return_sparse=with_sparse,
+                    return_colbert_vecs=False,
+                )
         except Exception as error:
             raise EmbeddingError(f"BGE-M3 推理失败：{error}") from error
 

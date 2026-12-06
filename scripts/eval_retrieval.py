@@ -20,6 +20,9 @@
     uv run python scripts/eval_retrieval.py --ids-file data/eval/annotation/v2_scored_ids.txt
     # 跳过预热：首次模型加载会计入延迟，只有在乎冷启动耗时时才这样用
     uv run python scripts/eval_retrieval.py --no-warmup
+    # 阶段 3：一次跑完 A~F 消融矩阵，报告与汇总表写到 phase3 目录
+    uv run python scripts/eval_retrieval.py --matrix \
+        --ids-file data/eval/annotation/v2_scored_ids.txt
 
 设计要点：
 - **为什么评测不构造 LLM**：检索指标是零成本的，应该每改一处就重跑。
@@ -31,11 +34,13 @@
 """
 
 import argparse
+import json
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
-from shopkeeper_brain.config.settings import get_settings
+from shopkeeper_brain.config.settings import Settings, get_settings
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.embedding.factory import get_embedder
 from shopkeeper_brain.evaluation.dataset import (
@@ -51,11 +56,92 @@ from shopkeeper_brain.evaluation.report import (
 from shopkeeper_brain.evaluation.retrieval_metrics import QueryOutcome
 from shopkeeper_brain.knowledge_graph.augmenter import NoopGraphAugmenter
 from shopkeeper_brain.pipeline.rag import RAGPipeline
+from shopkeeper_brain.query.factory import (
+    build_hypothetical_document_generator,
+    build_query_rewriter,
+)
+from shopkeeper_brain.rerank.factory import get_reranker
 from shopkeeper_brain.retrieval.dense import DenseRetriever
+from shopkeeper_brain.retrieval.fusion.factory import build_fusion
+from shopkeeper_brain.retrieval.sparse import SparseRetriever
 from shopkeeper_brain.storage.factory import get_vector_store
 from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
 
 logger = get_logger(__name__)
+
+# PLAN §5.5 的单一变量矩阵。每组的 enable/disable 显式覆盖全部 8 个开关，
+# 因此不受 `.env` 当前取值影响 —— 否则某个开关在 `.env` 里被打开，
+# 矩阵的「只比上一组多一项」就不成立了。
+MATRIX_GROUPS: tuple[dict[str, object], ...] = (
+    {
+        "key": "A_dense_baseline",
+        "label": "A = 稠密基线",
+        "baseline": None,
+        "enable": ("dense",),
+        "disable": (
+            "sparse",
+            "fusion",
+            "rerank",
+            "query_rewrite",
+            "hypothetical_document",
+            "graph",
+            "self_correction",
+        ),
+    },
+    {
+        "key": "B_sparse",
+        "label": "B = A + 稀疏召回",
+        "baseline": "A_dense_baseline",
+        "enable": ("dense", "sparse"),
+        "disable": (
+            "fusion",
+            "rerank",
+            "query_rewrite",
+            "hypothetical_document",
+            "graph",
+            "self_correction",
+        ),
+    },
+    {
+        "key": "C_rrf",
+        "label": "C = B + RRF 融合",
+        "baseline": "B_sparse",
+        "enable": ("dense", "sparse", "fusion"),
+        "disable": (
+            "rerank",
+            "query_rewrite",
+            "hypothetical_document",
+            "graph",
+            "self_correction",
+        ),
+    },
+    {
+        "key": "D_rerank",
+        "label": "D = C + 精排",
+        "baseline": "C_rrf",
+        "enable": ("dense", "sparse", "fusion", "rerank"),
+        "disable": (
+            "query_rewrite",
+            "hypothetical_document",
+            "graph",
+            "self_correction",
+        ),
+    },
+    {
+        "key": "E_query_rewrite",
+        "label": "E = D + 查询改写",
+        "baseline": "D_rerank",
+        "enable": ("dense", "sparse", "fusion", "rerank", "query_rewrite"),
+        "disable": ("hypothetical_document", "graph", "self_correction"),
+    },
+    {
+        "key": "F_hyde",
+        "label": "F = D + HyDE",
+        "baseline": "D_rerank",
+        "enable": ("dense", "sparse", "fusion", "rerank", "hypothetical_document"),
+        "disable": ("query_rewrite", "graph", "self_correction"),
+    },
+)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -113,6 +199,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="报告输出路径。省略时写入 EVAL_REPORT_DIR/retrieval_<split>_<指纹>.json",
     )
     parser.add_argument(
+        "--matrix",
+        action="store_true",
+        help="按 PLAN §5.5 自动跑 A~F 六组消融实验，输出每组报告与汇总表",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="--matrix 的报告目录，默认 EVAL_REPORT_DIR/phase3",
+    )
+    parser.add_argument(
         "--no-warmup",
         action="store_true",
         help="跳过预热查询（首次模型加载会计入延迟）",
@@ -136,14 +233,24 @@ def build_pipeline(
     embedder = get_embedder(settings)
     store = get_vector_store(settings)
     return RAGPipeline(
-        retrievers={RecallSource.DENSE: DenseRetriever(embedder, store)},
+        retrievers={
+            RecallSource.DENSE: DenseRetriever(embedder, store),
+            RecallSource.SPARSE: SparseRetriever(embedder, store),
+        },
         ablation=ablation,
         augmenter=NoopGraphAugmenter(),
+        fusion=build_fusion(settings),
+        reranker=get_reranker(settings),
+        query_rewriter=build_query_rewriter(settings),
+        hypothetical_document_generator=build_hypothetical_document_generator(settings),
         top_k_by_source={
             RecallSource.DENSE: max(1, top_k),
             RecallSource.SPARSE: settings.sparse_top_k,
             RecallSource.GRAPH: settings.graph_top_k,
         },
+        fusion_top_k=settings.fusion_top_k,
+        rerank_candidate_top_k=settings.rerank_candidate_top_k,
+        rerank_output_top_k=max(settings.rerank_output_top_k, top_k),
         context_top_k=settings.rerank_top_k,
         tenant_id=settings.default_tenant_id,
     )
@@ -221,6 +328,328 @@ def run_evaluation(
     return outcomes
 
 
+def build_pipeline_config(
+    settings: Settings,
+    *,
+    top_k: int,
+    ids_file: Path | None,
+) -> dict[str, object]:
+    """构造报告里的非消融配置快照。
+
+    为什么要把解析/切片/检索参数一起写进报告：`config_fingerprint` 只覆盖
+    8 个消融开关，无法区分「换了切分策略」或「改了召回深度」。没有这些
+    字段，两次报告的差异就无法解释。
+    """
+    return {
+        "parser_strategy": settings.parser_strategy,
+        "mineru_tier": settings.mineru_tier,
+        "image_vision_enabled": settings.image_vision_enabled,
+        "chunk_strategy": settings.chunk_strategy,
+        "chunk_size": (
+            settings.best_practice_chunk_size
+            if settings.chunk_strategy == "best_practice"
+            else settings.chunk_size
+        ),
+        "chunk_overlap": (
+            settings.best_practice_chunk_overlap
+            if settings.chunk_strategy == "best_practice"
+            else settings.chunk_overlap
+        ),
+        "embedding_model": settings.embedding_model,
+        "embedding_device": settings.embedding_device,
+        "reranker_model": settings.reranker_model,
+        "rerank_device": settings.rerank_device,
+        "dense_top_k": max(1, top_k),
+        "dense_search_ef": settings.dense_search_ef,
+        "sparse_top_k": settings.sparse_top_k,
+        "fusion_top_k": settings.fusion_top_k,
+        "rrf_k": settings.rrf_k,
+        "rrf_weight_dense": settings.rrf_weight_dense,
+        "rrf_weight_sparse": settings.rrf_weight_sparse,
+        "rerank_candidate_top_k": settings.rerank_candidate_top_k,
+        "rerank_output_top_k": max(settings.rerank_output_top_k, top_k),
+        "question_ids_file": str(ids_file) if ids_file else None,
+    }
+
+
+def build_annotation_gaps(selected: list[EvalQuestion]) -> list[dict[str, str]]:
+    """列出「有证据但当前索引未覆盖、因此未计分」的题目。"""
+    return [
+        {
+            "id": question.question_id,
+            "dimension": question.dimension,
+            "status": question.annotation_status,
+        }
+        for question in selected
+        if question.answerable and not question.expected_chunk_ids
+    ]
+
+
+def run_matrix(
+    args: argparse.Namespace,
+    settings: Settings,
+    *,
+    eval_path: Path,
+    selected: list[EvalQuestion],
+) -> int:
+    """按 PLAN §5.5 跑完 A~F 矩阵并输出汇总。
+
+    Args:
+        args: 命令行参数。
+        settings: 全局配置。
+        eval_path: 评测集路径。
+        selected: 已筛选的题目。
+
+    Returns:
+        进程退出码。
+    """
+    output_dir = args.output_dir or (settings.eval_report_dir / "phase3")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    pipeline_config = build_pipeline_config(
+        settings,
+        top_k=args.top_k,
+        ids_file=args.ids_file,
+    )
+    annotation_gaps = build_annotation_gaps(selected)
+
+    if not args.no_warmup:
+        # 只预热模型加载，不跑 LLM。若用 E/F 组预热，会额外消耗一次改写调用，
+        # 而且预热结果不写入指标，纯属浪费。
+        warmup = build_pipeline(
+            top_k=args.top_k,
+            enable=("dense",),
+            disable=(
+                "sparse",
+                "fusion",
+                "rerank",
+                "query_rewrite",
+                "hypothetical_document",
+                "graph",
+                "self_correction",
+            ),
+        )
+        warmup.retrieve("预热查询")
+
+    records: list[dict[str, object]] = []
+    for group in MATRIX_GROUPS:
+        key = str(group["key"])
+        label = str(group["label"])
+        pipeline = build_pipeline(
+            top_k=args.top_k,
+            enable=tuple(group["enable"]),  # type: ignore[arg-type]
+            disable=tuple(group["disable"]),  # type: ignore[arg-type]
+        )
+        outcomes = run_evaluation(pipeline, selected, top_k=args.top_k)
+        report = build_report(
+            eval_set_path=eval_path,
+            split=args.split,
+            ablation=pipeline.ablation,
+            outcomes=outcomes,
+            top_k=args.top_k,
+            annotation_gaps=annotation_gaps,
+            pipeline_config=pipeline_config,
+        )
+        report_path = output_dir / f"{key}.json"
+        write_report(report_path, report)
+        records.append(
+            {
+                "key": key,
+                "label": label,
+                "baseline": group.get("baseline"),
+                "path": report_path,
+                "report": report,
+            }
+        )
+        print()
+        print(f"[{key}] {label}")
+        print(format_console_table(report))
+
+    summary_json, summary_markdown = write_matrix_summary(
+        output_dir,
+        eval_path=eval_path,
+        split=args.split,
+        top_k=args.top_k,
+        selected=selected,
+        records=records,
+    )
+    print(f"\n矩阵汇总 JSON：{summary_json}")
+    print(f"矩阵汇总 Markdown：{summary_markdown}")
+    return 0
+
+
+def write_matrix_summary(
+    output_dir: Path,
+    *,
+    eval_path: Path,
+    split: str,
+    top_k: int,
+    selected: list[EvalQuestion],
+    records: list[dict[str, object]],
+) -> tuple[Path, Path]:
+    """把矩阵结果写成 JSON 与 Markdown。
+
+    Returns:
+        `(json_path, markdown_path)`。
+    """
+    generated_at = datetime.now(UTC).isoformat()
+    groups: list[dict[str, object]] = []
+    for record in records:
+        report = record["report"]
+        assert isinstance(report, dict)
+        metrics = report["metrics"]
+        assert isinstance(metrics, dict)
+        overall = metrics["overall"]
+        assert isinstance(overall, dict)
+        groups.append(
+            {
+                "key": record["key"],
+                "label": record["label"],
+                "baseline": record.get("baseline"),
+                "report_path": str(record["path"]),
+                "ablation_config": report["ablation_config"],
+                "config_fingerprint": report["config_fingerprint"],
+                "metrics": overall,
+                "by_dimension": metrics["by_dimension"],
+                "latency_ms": report["latency_ms"],
+            }
+        )
+
+    summary = {
+        "generated_at": generated_at,
+        "eval_set": str(eval_path),
+        "split": split,
+        "top_k": top_k,
+        "questions_total": len(selected),
+        "questions_scored": (
+            groups[0]["metrics"]["evaluated"] if groups else 0  # type: ignore[index]
+        ),
+        "groups": groups,
+    }
+    json_path = output_dir / "matrix_summary.json"
+    json_path.write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    markdown_path = output_dir / "matrix_summary.md"
+    markdown_path.write_text(
+        _render_matrix_markdown(summary),
+        encoding="utf-8",
+    )
+    return json_path, markdown_path
+
+
+def _render_matrix_markdown(summary: dict[str, object]) -> str:
+    """把矩阵汇总渲染成 Markdown 报告。"""
+    groups = summary["groups"]
+    assert isinstance(groups, list)
+    lines: list[str] = [
+        "# 阶段 3 消融矩阵（A~F）",
+        "",
+        "- **评测集**：`" + str(summary["eval_set"]) + "`",
+        "- **划分**：`" + str(summary["split"]) + "`",
+        "- **题数**："
+        + str(summary["questions_total"])
+        + "，计分 "
+        + str(summary["questions_scored"])
+        + "（`out_of_scope` 无黄金 chunk，不参与检索指标）",
+        "- **召回深度**：top-" + str(summary["top_k"]),
+        "- **生成时间**：" + str(summary["generated_at"]),
+        "",
+        "## 整体指标",
+        "",
+        "> Δ 的对照关系：B vs A、C vs B、D vs C、E vs D、F vs D。"
+        "E 与 F 是平行对照，F 不与 E 比较。",
+        "",
+        "| 组 | Recall@1 | Recall@3 | Recall@5 | ΔR@5 | MRR@10 | ΔMRR | HitRate@5 | mean ms | p95 ms |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    by_key = {
+        str(group["key"]): group
+        for group in groups
+        if isinstance(group, dict) and "key" in group
+    }
+    for group in groups:
+        assert isinstance(group, dict)
+        metrics = group["metrics"]
+        assert isinstance(metrics, dict)
+        recall = metrics["recall"]
+        hit = metrics["hit_rate"]
+        latency = group["latency_ms"]
+        assert isinstance(recall, dict) and isinstance(hit, dict)
+        assert isinstance(latency, dict)
+        r5 = float(recall["5"])
+        mrr = float(metrics["mrr_at_k"])
+        baseline_key = group.get("baseline")
+        if baseline_key is None:
+            delta_r5 = "—"
+            delta_mrr = "—"
+        else:
+            baseline_group = by_key[str(baseline_key)]
+            baseline_metrics = baseline_group["metrics"]
+            assert isinstance(baseline_metrics, dict)
+            baseline_recall = baseline_metrics["recall"]
+            assert isinstance(baseline_recall, dict)
+            delta_r5 = f"{(r5 - float(baseline_recall['5'])) * 100:+.2f} pp"
+            delta_mrr = f"{mrr - float(baseline_metrics['mrr_at_k']):+.4f}"
+        lines.append(
+            "| "
+            + f"{group['label']} "
+            + f"| {float(recall['1']):.4f} "
+            + f"| {float(recall['3']):.4f} "
+            + f"| {r5:.4f} "
+            + f"| {delta_r5} "
+            + f"| {mrr:.4f} "
+            + f"| {delta_mrr} "
+            + f"| {float(hit['5']):.4f} "
+            + f"| {float(latency['mean']):.0f} "
+            + f"| {float(latency['p95']):.0f} |"
+        )
+
+    dimensions = ["single_hop", "multi_hop", "exact_code", "table_figure"]
+    for metric_name, metric_key in (("Recall@5", "5"), ("MRR@10", "mrr_at_k")):
+        lines.extend(
+            [
+                "",
+                f"## 分维度 {metric_name}",
+                "",
+                "| 维度 | " + " | ".join(str(g["label"]) for g in groups) + " |",
+                "|---|" + "---:|" * len(groups),
+            ]
+        )
+        for dimension in dimensions:
+            cells: list[str] = []
+            for group in groups:
+                by_dimension = group["by_dimension"]
+                assert isinstance(by_dimension, dict)
+                bundle = by_dimension.get(dimension)
+                if not isinstance(bundle, dict) or not bundle.get("evaluated"):
+                    cells.append("—")
+                    continue
+                if metric_key == "mrr_at_k":
+                    cells.append(f"{float(bundle['mrr_at_k']):.4f}")
+                else:
+                    recall = bundle["recall"]
+                    assert isinstance(recall, dict)
+                    cells.append(f"{float(recall[metric_key]):.4f}")
+            lines.append(f"| {dimension} | " + " | ".join(cells) + " |")
+
+    lines.extend(
+        [
+            "",
+            "## 读表说明",
+            "",
+            "- **ΔR@5 / ΔMRR 相对上一组**，不是相对 A。单一变量原则下，"
+            "这一步的差值才能归因到新加入的那项技术。",
+            "- **延迟包含该组启用的全部步骤**：E/F 含 LLM 调用，D 含 cross-encoder "
+            "逐对打分，因此延迟差异是真实代价，不应只看指标。",
+            "- **`out_of_scope` 不参与检索指标**：12 道题没有黄金 chunk，"
+            "强行计入会把分母撑大或除零。",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     """入口。"""
     settings = get_settings()
@@ -245,6 +674,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
 
+    if args.matrix:
+        if args.output is not None:
+            raise SystemExit("--matrix 与 --output 不能同时使用，请用 --output-dir")
+        return run_matrix(
+            args,
+            settings,
+            eval_path=eval_path,
+            selected=selected,
+        )
+
     pipeline = build_pipeline(
         top_k=args.top_k,
         enable=tuple(args.enable),
@@ -261,33 +700,12 @@ def main(argv: list[str] | None = None) -> int:
         ablation=pipeline.ablation,
         outcomes=outcomes,
         top_k=args.top_k,
-        annotation_gaps=[
-            {
-                "id": question.question_id,
-                "dimension": question.dimension,
-                "status": question.annotation_status,
-            }
-            for question in selected
-            if question.answerable and not question.expected_chunk_ids
-        ],
-        pipeline_config={
-            "parser_strategy": settings.parser_strategy,
-            "mineru_tier": settings.mineru_tier,
-            "image_vision_enabled": settings.image_vision_enabled,
-            "chunk_strategy": settings.chunk_strategy,
-            "chunk_size": (
-                settings.best_practice_chunk_size
-                if settings.chunk_strategy == "best_practice"
-                else settings.chunk_size
-            ),
-            "chunk_overlap": (
-                settings.best_practice_chunk_overlap
-                if settings.chunk_strategy == "best_practice"
-                else settings.chunk_overlap
-            ),
-            "embedding_model": settings.embedding_model,
-            "question_ids_file": str(args.ids_file) if args.ids_file else None,
-        },
+        annotation_gaps=build_annotation_gaps(selected),
+        pipeline_config=build_pipeline_config(
+            settings,
+            top_k=args.top_k,
+            ids_file=args.ids_file,
+        ),
     )
     output = args.output or (
         settings.eval_report_dir

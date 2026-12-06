@@ -25,6 +25,7 @@
 - [v2.1_common67.json](reports/v2.1_common67.json) 是 v2.1 在同一批 67 题上的报告，主对比入口。
 - [v2.1_mineru_bestpractice.json](reports/v2.1_mineru_bestpractice.json) 是 v2.1 全量 80 题报告（68 题计分）。
 - [v2.1_vs_v2.0_comparison.md](reports/v2.1_vs_v2.0_comparison.md) 是 v2.1 与 v2.0 的同题集对比说明。
+- [reports/phase3/](reports/phase3/) 是阶段 3 的 A~F 消融产物：六组原始 JSON、`matrix_summary.md/json`、`trend.csv/json`。全部由脚本生成，可删后重跑。
 
 ## 删除后如何重建（按顺序执行）
 
@@ -39,14 +40,16 @@
 | `annotation/v2_scored_ids.txt` | 手工资产（对比用题号） | 从 v2.0 标注文件重新导出 |
 | `reports/baseline_phase2.json` | 生成物 | 重跑 `eval_retrieval.py` |
 | `reports/v2.1_common67.json`、`v2.1_mineru_bestpractice.json` | 生成物 | 重跑 `eval_retrieval.py` |
+| `reports/phase3/` | 生成物 | 先回填稀疏向量，再跑 `eval_retrieval.py --matrix` 与 `build_trend_report.py` |
 | `generation/*.jsonl`、`generation/*.md` | 生成物（花 LLM 费用） | 重跑 `eval_generation.py`，会真实调用云端 API |
 
 前置条件（缺任何一项都会在中途失败）：
 
 1. Milvus 已启动：`docker compose -f docker-compose.infra.yml up -d`，`ps` 等到 `healthy`。
 2. 索引已灌入：collection 存在且约 2592 条切片（v2.1）。没有就先 `uv run python scripts/ingest.py data/raw --recreate`。
-3. 本地 BGE-M3 可用：`uv run python scripts/check_models.py`。
-4. `.env` 中 `EVAL_SET_PATH=data/eval/retrieval_set.jsonl`（默认值）。
+3. 旧索引（阶段 1/2 灌入）先回填稀疏向量：`uv run python scripts/backfill_sparse_vectors.py`。否则阶段 3 的稀疏召回实际为空，B 组会退化成 A 组。
+4. 本地 BGE-M3 可用：`uv run python scripts/check_models.py`。
+5. `.env` 中 `EVAL_SET_PATH=data/eval/retrieval_set.jsonl`（默认值）。
 
 按依赖顺序执行，前一步的产物是后一步的输入：
 
@@ -80,6 +83,18 @@ uv run python scripts/eval_retrieval.py \
   --output data/eval/reports/v2.1_mineru_bestpractice.json
 # 期望：68 题计分，Recall@5 0.5147 / MRR@10 0.3887
 
+# 2.3）阶段 3 A~F 消融矩阵（CPU 查询嵌入 + MPS 精排）
+EMBEDDING_DEVICE=cpu RERANK_DEVICE=mps \
+uv run python scripts/eval_retrieval.py --matrix \
+  --ids-file data/eval/annotation/v2_scored_ids.txt \
+  --top-k 20 \
+  --output-dir data/eval/reports/phase3
+# 期望：A 55.97% / B 60.70% / C 59.95% / D 67.91% / E 66.42% / F 66.42%（Recall@5）
+
+# 2.4）生成趋势数据
+uv run python scripts/build_trend_report.py
+# 产物：reports/phase3/trend.csv、trend.json
+
 # 3）（可选）生成质量人工判定辅助 —— 会调用云端 LLM 并产生费用，确认后再跑
 uv run python scripts/eval_generation.py --split dev \
   --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction
@@ -98,6 +113,7 @@ uv run python scripts/eval_generation.py --split dev \
 | `评测集不存在：data/eval/dataset_v1.jsonl` | 误删题目母本 | 从 git 取回，脚本无法重建 |
 | Milvus 连接失败或 collection 不存在 | 容器没起 / 没灌索引 | 回到前置条件 1、2 |
 | `eval_generation.py` 报 LLM 调用失败 | 未配置 `LLM_API_KEY` 或额度不足 | 配置 `.env`，或先跳过第 3 步 |
+| 阶段 3 的 B 组与 A 组指标完全相同 | 旧索引没有 `sparse_vector`，稀疏召回实际为空 | 先跑 `scripts/backfill_sparse_vectors.py` |
 
 `--mark-gap q042` 只对当次运行生效，**不会写回文件**；v2.1 的 q042 仍有 1 条 page 23 证据未达包含率阈值，但该题另有 2 个黄金 chunk，因此不需要整题标记为缺口。
 
@@ -148,8 +164,27 @@ uv run python scripts/eval_retrieval.py \
 
 - 整体 Recall@5 **+7.96 pp**，MRR@10 **+0.0505**，HitRate@5 **+7.46 pp**。
 - `table_figure` +28.57 pp，`single_hop` +12.5 pp。
-- `exact_code` 退化 **-12.5 pp**，留待阶段 3 稀疏召回优化。
+- `exact_code` 退化 **-12.5 pp**。阶段 3 复核发现这是评测环境（MPS 查询嵌入 + 默认 ef）放大的结果：同一索引改用 CPU + ef=512 重跑稠密基线，`exact_code` 为 62.50%，不是 33.33%。
 - q068 新增覆盖，未计入上表；全量 80 题报告计分 68 题，Recall@5 0.5147。
+
+## 阶段 3 消融（A~F，同一批 67 题）
+
+统一口径：CPU 查询嵌入、`DENSE_SEARCH_EF=512`、top-20、每份报告含开关快照与 `config_fingerprint`。
+
+| 组 | 累计配置 | Recall@5 | MRR@10 | HitRate@5 | 延迟 mean |
+|---|---|---:|---:|---:|---:|
+| A | 稠密基线 | 55.97% | 0.4379 | 64.18% | 92 ms |
+| B | A + 稀疏召回 | 60.70% | 0.4467 | 68.66% | 177 ms |
+| C | B + RRF 融合 | 59.95% | 0.4283 | 67.16% | 177 ms |
+| D | C + 精排 | **67.91%** | **0.5565** | **76.12%** | 2.35 s |
+| E | D + 查询改写 | 66.42% | 0.5472 | 74.63% | 3.35 s |
+| F | D + HyDE | 66.42% | 0.5117 | 73.13% | 6.84 s |
+
+读法：`B = A + 稀疏召回` 表示 A 的稠密召回仍然开启；E/F 都以 D 为对照，
+不是「E 再加 HyDE」。结论：稀疏召回最划算；RRF 默认没跑赢简单交错；精排
+增益最大但延迟约 13 倍；查询改写无收益；HyDE 对 `single_hop` 有效却让
+`exact_code` 从 75.00% 掉到 45.83%。完整分析见
+[docs/phases/phase-3.md](../../docs/phases/phase-3.md)。
 
 ## 读取与评分
 

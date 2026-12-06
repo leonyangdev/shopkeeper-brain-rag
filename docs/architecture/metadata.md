@@ -25,14 +25,14 @@ Milvus 加字段需要重建 collection 并重新灌入全部数据，代价极�
 
 ## 企业级预留字段
 
-| 能力 | 字段 | 阶段 1 状态 |
+| 能力 | 字段 | 当前状态（阶段 3） |
 |---|---|---|
 | 多租户 | `tenant_id`（建索引） | 恒为 `default`，检索默认按租户过滤 |
 | 权限 | `allowed_roles` | 恒为空 |
 | 版本链 | `supersedes`、`effective_date` | 恒为 null |
 | 软删除 | `is_active`、`deleted_at` | `is_active` 已生效，检索默认过滤 |
 | 分区加速 | `tenant_id` 作 partition key | 字段存在 |
-| 稀疏召回 | `sparse_vector` | 字段已建，阶段 3 写入 |
+| 稀疏召回 | `sparse_vector` | 阶段 3 起写入；旧索引可用回填脚本补齐 |
 | 图谱过滤 | `entity_ids` | 字段已建，恒为空数组 |
 
 `tenant_id` 必须建索引：多租户场景下每个查询都带该过滤条件，

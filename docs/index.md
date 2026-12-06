@@ -79,8 +79,28 @@ G540 / S520 Gen2 / S540、软删除过滤生效、重建幂等、`ruff check` �
 **15.0%**，HitRate@5 提升 **+7.46 pp**。`table_figure` 提升最明显，
 `exact_code` 是唯一退化维度。
 
-下一步：阶段 3 · 稀疏召回 + RRF 融合 + BGE 精排的单一变量消融。
+**阶段 3 · 检索增强与消融实验 —— 已完成**（tag `v3`）。
+
+| 交付物 | 内容 |
+|---|---|
+| 稀疏召回 | BGE-M3 一次前向同时输出稠密与稀疏向量，`sparse_vector` 正式写入 Milvus |
+| 融合 | `ReciprocalRankFusion`，k 与每路权重可配，单路为空自动降级 |
+| 精排 | 本地 `bge-reranker-v2-m3`，融合 top-50 → 精排 top-20 → Prompt top-5 |
+| 查询理解 | LLM 查询改写、HyDE，均可独立开关，失败回退原问题 |
+| 消融矩阵 | A~F 六组单一变量实验，`eval_retrieval.py --matrix` 一键跑完 |
+| 趋势数据 | `trend.csv` / `trend.json`，含完整开关快照与 `config_fingerprint` |
+
+同一批 67 题的关键结果：**B 稀疏召回 60.70%**、**D 精排 67.91%**（最佳），
+E 查询改写 66.42%、F HyDE 66.42%，均未超过 D。精排单项增益最大（+7.96 pp），
+但延迟从 177 ms 涨到 2.35 s；稀疏召回只增加 86 ms，是性价比最高的一项。
+**推荐默认配置 D**，低延迟场景用 B。
+
+> A 组 55.97% 是统一 CPU 查询嵌入 + `ef=512` 后的重新基线；v2.1 的 50.75%
+> 来自旧评测环境，两者之差不是阶段 3 的技术增益。
+
+下一步：阶段 4 · FastAPI 服务化与 Next.js 前端。
 
 - 阅读阶段 1：[阶段 1 · Indexing Pipeline](/phases/phase-1)
 - 阅读阶段 2：[阶段 2 · 问答闭环与基线](/phases/phase-2)
 - 阅读阶段 2.1：[阶段 2.1 · MinerU 与切片升级](/phases/phase-2.1)
+- 阅读阶段 3：[阶段 3 · 检索增强与消融](/phases/phase-3)

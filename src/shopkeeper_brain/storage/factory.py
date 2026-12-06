@@ -80,6 +80,7 @@ def _build_vector_store(
     uri: str,
     collection_name: str,
     dimension: int,
+    search_ef: int,
 ) -> BaseVectorStore:
     """按配置构造向量存储实例。
 
@@ -90,6 +91,7 @@ def _build_vector_store(
         uri=uri,
         collection_name=collection_name,
         dimension=dimension,
+        search_ef=search_ef,
     )
 
 
@@ -107,6 +109,7 @@ def get_vector_store(settings: Settings | None = None) -> BaseVectorStore:
         resolved.milvus_uri,
         resolved.milvus_collection,
         EMBEDDING_DIM,
+        resolved.dense_search_ef,
     )
 
 

@@ -199,15 +199,43 @@ uv run pytest -q                    # 单元测试（日志默认实时输出）
 uv run pytest -q tests/integration -m integration   # Milvus 集成测试（需容器已启动）
 uv run python scripts/check_milvus.py      # Milvus 连通性与稀疏向量支持
 uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对齐
-uv run python scripts/inspect_schema.py    # 阶段 1 索引结果与 schema 检查
+uv run python scripts/inspect_schema.py    # 索引结果与 schema 检查
 ```
 
-全绿说明本地环境与阶段 1 的验收结果一致；v2.1 的解析/切片验收见
-[阶段 2.1](/phases/phase-2.1)。
+全绿说明本地环境与阶段 3 的验收结果一致；v2.1 的解析/切片验收见
+[阶段 2.1](/phases/phase-2.1)，阶段 3 的检索消融见
+[阶段 3](/phases/phase-3)。
+
+## 阶段 3 检索消融
+
+旧索引（阶段 1/2 灌入）没有稀疏向量，先回填一次；回填只重算 `sparse_vector`，
+不重新解析、不重新切片，`chunk_id` 与黄金标注保持不变：
+
+```bash
+uv run python scripts/backfill_sparse_vectors.py
+```
+
+跑 A~F 六组单一变量实验。查询嵌入固定 CPU 以消除 MPS 浮点抖动，精排继续用
+MPS 保证速度：
+
+```bash
+EMBEDDING_DEVICE=cpu RERANK_DEVICE=mps \
+uv run python scripts/eval_retrieval.py --matrix \
+  --ids-file data/eval/annotation/v2_scored_ids.txt \
+  --top-k 20 \
+  --output-dir data/eval/reports/phase3
+
+uv run python scripts/build_trend_report.py
+```
+
+产物在 `data/eval/reports/phase3/`：六组原始 JSON、`matrix_summary.md/json`、
+`trend.csv/json`。没有 GPU/MPS 时把 `RERANK_DEVICE` 改成 `cpu` 即可，指标不变
+但精排会明显变慢。
 
 ## 下一步
 
 - 想理解设计取舍：[架构总览](/architecture/overview)
 - 想看索引链路：[Indexing Pipeline](/architecture/indexing)
 - 想看阶段 1 的验收细节：[阶段 1 · Indexing Pipeline](/phases/phase-1)
+- 想看阶段 3 的消融与趋势：[阶段 3 · 检索增强](/phases/phase-3)
 - 想读代码：[推荐阅读顺序](/source/reading-path)

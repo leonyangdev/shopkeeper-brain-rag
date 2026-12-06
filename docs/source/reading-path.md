@@ -6,8 +6,10 @@
 > `utils/`、`parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）以及
 > `pipeline/indexing.py`；阶段 2 已完成 `retrieval/dense.py`、
 > `retrieval/registry.py`、`generation/`、`pipeline/rag.py` 与
-> `evaluation/`。阶段 2.1 新增 MinerU 解析、`best_practice` 切片、
-> `image_processing/` 与图片增强；精排、API 随阶段 3~4 补齐，顺序不变。
+> `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、
+> `image_processing/` 与图片增强；阶段 3 新增 `retrieval/sparse.py`、
+> `retrieval/fusion/`、`rerank/`、`query/` 与 A~F 消融矩阵；API 随阶段 4
+> 补齐，顺序不变。
 
 | 顺序 | 模块 | 先看哪个文件 | 要回答的问题 |
 |---|---|---|---|
@@ -20,10 +22,11 @@
 | 6 | `embedding/` | `bge_m3_embedder.py` | 一个模型怎么同时出两路向量？为什么要传本地快照路径？ |
 | 7 | `storage/` | `milvus_store.py` | schema 为什么一次建齐？软删除与租户过滤为什么在存储层兜底？ |
 | 8 | `pipeline/` | `indexing.py` | 文档 ID 怎么决定合并？为什么先删后写？ |
-| 9 | `retrieval/` | `dense.py` → `registry.py` | 单路召回怎么做到可扩展成 N 路？ |
-| 10 | `rerank/` | `bge_reranker.py` | 精排为什么必要？代价是什么？ |
+| 9 | `retrieval/` | `dense.py` → `sparse.py` → `fusion/reciprocal_rank_fusion.py` → `registry.py` | 稠密与稀疏怎么各自召回？RRF 为什么只看排名？ |
+| 10 | `rerank/` | `base.py` → `bge_reranker.py` → `noop.py` → `factory.py` | 精排为什么必要？代价是什么？关闭时怎么降级？ |
+| 10.1 | `query/` | `base.py` → `llm_rewriter.py` → `hypothetical_document.py` → `factory.py` | 改写与 HyDE 改的是哪一步？失败后怎么回退？ |
 | 11 | `generation/` | `prompts.py` → `generator.py` → `citation.py` | 引用与拒答怎么实现？ |
-| 12 | `pipeline/` | `rag.py` | 各个能力怎么被串起来？开关在哪里生效？ |
+| 12 | `pipeline/` | `rag.py` | 改写 → 召回 → 融合 → 精排怎么串？开关在哪里生效？ |
 | 13 | `evaluation/` | `retrieval_metrics.py` → `report.py` | 为什么指标要按维度拆？配置指纹有什么用？ |
 | 14 | `api/` | `app.py` → `stream/` | 怎么变成 HTTP 服务？ |
 
@@ -37,6 +40,9 @@
 - 把 `_REPEATED_HEADER_THRESHOLD` 从 3 改成 1，看 q018 的证据是否又被丢掉
 - 关掉图片增强（`IMAGE_VISION_ENABLED=false`），看 q068 是否重新变成覆盖缺口
 - 关掉 `ENABLE_SPARSE_RECALL`，看故障码类问题的命中率下降多少
+- 把 `RRF_K` 从 60 改到 10，对比 RRF 与「按名次交错」的 Recall@5
+- 关掉 `ENABLE_RERANK`，看质量掉多少、延迟降多少，判断精排是否值回票价
+- 只对 `single_hop` 开 `ENABLE_HYPOTHETICAL_DOCUMENT`，看 `exact_code` 是否如预期崩掉
 
 ## 学习型项目的读法
 

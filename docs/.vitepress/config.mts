@@ -62,6 +62,17 @@ export default defineConfig({
             { text: '阶段 2 · 问答闭环与基线', link: '/phases/phase-2' },
             { text: '阶段 2.1 · MinerU 与切片升级', link: '/phases/phase-2.1' }
           ]
+        },
+        {
+          text: '阶段 3 · 检索增强与消融',
+          items: [
+            { text: '总览与趋势数据', link: '/phases/phase-3' },
+            { text: '3.1 稀疏召回', link: '/phases/phase-3-sparse-recall' },
+            { text: '3.2 RRF 融合', link: '/phases/phase-3-reciprocal-rank-fusion' },
+            { text: '3.3 精排', link: '/phases/phase-3-rerank' },
+            { text: '3.4 查询改写', link: '/phases/phase-3-query-rewrite' },
+            { text: '3.5 HyDE', link: '/phases/phase-3-hypothetical-document' }
+          ]
         }
       ],
       '/source/': [

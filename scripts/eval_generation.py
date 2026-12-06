@@ -8,8 +8,8 @@
 用法：
     # 跑 dev 20 题，明细与判定表写到 data/eval/generation/
     uv run python scripts/eval_generation.py --split dev
-    # 关掉阶段 2 尚未实现的开关，保证开关快照与实际执行一致
-    uv run python scripts/eval_generation.py --split dev --disable rerank sparse fusion query_rewrite
+    # 跑阶段 2 基线：显式关闭阶段 3 的稀疏、融合、精排与查询改写
+    uv run python scripts/eval_generation.py --split dev --disable sparse fusion rerank query_rewrite hypothetical_document
     # 冒烟：只跑前 2 题，先确认 LLM 密钥与链路可用再跑全量（每次都花 API 费用）
     uv run python scripts/eval_generation.py --split dev --limit 2
 
@@ -40,7 +40,14 @@ from shopkeeper_brain.generation.generator import AnswerGenerator
 from shopkeeper_brain.generation.litellm_client import LiteLLMClient
 from shopkeeper_brain.knowledge_graph.augmenter import NoopGraphAugmenter
 from shopkeeper_brain.pipeline.rag import RAGPipeline
+from shopkeeper_brain.query.factory import (
+    build_hypothetical_document_generator,
+    build_query_rewriter,
+)
+from shopkeeper_brain.rerank.factory import get_reranker
 from shopkeeper_brain.retrieval.dense import DenseRetriever
+from shopkeeper_brain.retrieval.fusion.factory import build_fusion
+from shopkeeper_brain.retrieval.sparse import SparseRetriever
 from shopkeeper_brain.storage.factory import get_vector_store
 from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
 
@@ -92,11 +99,19 @@ def build_pipeline(
         max_tokens=settings.llm_max_tokens,
         timeout_seconds=settings.llm_timeout_seconds,
     )
+    embedder = get_embedder(settings)
+    store = get_vector_store(settings)
+    # 阶段 2 没有精排，只能靠召回顺序，送 25 条上下文覆盖更多黄金 chunk；
+    # 阶段 3 精排后顺序可信，送 5 条即可，避免 Prompt 里塞入低相关切片。
+    context_top_k = (
+        settings.rerank_top_k
+        if ablation.enable_rerank
+        else settings.generation_context_top_k
+    )
     return RAGPipeline(
         retrievers={
-            RecallSource.DENSE: DenseRetriever(
-                get_embedder(settings), get_vector_store(settings)
-            )
+            RecallSource.DENSE: DenseRetriever(embedder, store),
+            RecallSource.SPARSE: SparseRetriever(embedder, store),
         },
         ablation=ablation,
         augmenter=NoopGraphAugmenter(),
@@ -105,12 +120,19 @@ def build_pipeline(
             temperature=settings.llm_temperature,
             max_tokens=settings.llm_max_tokens,
         ),
+        fusion=build_fusion(settings),
+        reranker=get_reranker(settings),
+        query_rewriter=build_query_rewriter(settings),
+        hypothetical_document_generator=build_hypothetical_document_generator(settings),
         top_k_by_source={
             RecallSource.DENSE: settings.dense_top_k,
             RecallSource.SPARSE: settings.sparse_top_k,
             RecallSource.GRAPH: settings.graph_top_k,
         },
-        context_top_k=settings.generation_context_top_k,
+        fusion_top_k=settings.fusion_top_k,
+        rerank_candidate_top_k=settings.rerank_candidate_top_k,
+        rerank_output_top_k=settings.rerank_output_top_k,
+        context_top_k=context_top_k,
         tenant_id=settings.default_tenant_id,
     )
 

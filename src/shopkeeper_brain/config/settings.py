@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # 默认开启离线模式：模型已下载完毕，联网校验只会拖慢启动并在断网时失败。
     hf_hub_offline: bool = True
     embedding_device: str = "auto"
+    # 精排设备与嵌入设备分开：评测时可以把查询嵌入固定到 CPU 以获得
+    # 可复现的向量，同时让 cross-encoder 继续用 MPS，避免精排慢十倍。
+    rerank_device: str = "auto"
     embedding_batch_size: int = Field(default=8, gt=0)
     # 单条文本的最大 token 数。chunk_size=500 汉字，1024 足够覆盖且不会像
     # 8192 那样让 batch 显存/内存暴涨。换更长的块时必须同步调大。
@@ -149,15 +152,39 @@ class Settings(BaseSettings):
     # ── 检索参数 ──
     dense_top_k: int = Field(default=30, gt=0)
     sparse_top_k: int = Field(default=30, gt=0)
+    # HNSW 检索的 ef。Milvus AUTOINDEX 默认 ef 较小，2592 条切片的集合
+    # 上会因近似误差出现「同一份数据两次检索命中不同」的指标抖动。
+    # 数据量很小，把 ef 提到 512 换稳定与更高召回，延迟增加可以忽略。
+    dense_search_ef: int = Field(default=512, gt=0)
     graph_top_k: int = Field(default=20, gt=0)
     rrf_k: int = Field(default=DEFAULT_RRF_K, gt=0)
+    # 每路在 RRF 中的权重。默认等权：阶段 3 已验证「两路都有用」，
+    # 先调权会让融合效果与权重调参混在一起，无法归因。
+    rrf_weight_dense: float = Field(default=1.0, ge=0.0)
+    rrf_weight_sparse: float = Field(default=1.0, ge=0.0)
+    rrf_weight_graph: float = Field(default=1.0, ge=0.0)
+    # 融合后保留的候选数。需要大于评测深度（20）与精排候选数，
+    # 否则后面的精排没有足够候选可挑。
+    fusion_top_k: int = Field(default=50, gt=0)
     rerank_top_k: int = Field(default=5, gt=0)
+    # 精排的输入与输出深度。cross-encoder 逐对打分较慢，先取融合后的
+    # 前 50 条；输出 20 条是为了让评测能看到 Recall@10/MRR@10，
+    # 真正送进 Prompt 的仍然是 rerank_top_k（默认 5）条。
+    rerank_candidate_top_k: int = Field(default=50, gt=0)
+    rerank_output_top_k: int = Field(default=20, gt=0)
+    # 查询改写与 HyDE 的输出上限。DeepSeek 的 flash 系列会先输出推理内容，
+    # 上限给小了会把 token 全花在推理上、正文为空，表现为「模型返回空文本」。
+    query_rewrite_max_tokens: int = Field(default=512, gt=0)
+    hypothetical_document_max_tokens: int = Field(default=512, gt=0)
     # 精排关闭时直接送进 Prompt 的切片数。阶段 2 没有精排，只能靠召回顺序，
     # 取 5 会把排在第 9、12 位的正确段落挡在上下文外；取 25 覆盖大部分黄金
-    # chunk，代价是 Prompt 变长。阶段 3 精排上线后可以再降回 5。
+    # chunk，代价是 Prompt 变长。阶段 3 精排上线后，开启精排时改用
+    # rerank_top_k（5）；此值只在精排关闭时生效。
     generation_context_top_k: int = Field(default=25, gt=0)
 
     # ── 消融开关（单一变量实验用） ──
+    # 字段默认 True 是历史兼容；阶段 3 实测改写无收益，`.env.example` 与
+    # 生产配置建议显式设为 False，复现 E 组时再打开。
     enable_query_rewrite: bool = True
     enable_hypothetical_document: bool = False
     enable_dense_recall: bool = True

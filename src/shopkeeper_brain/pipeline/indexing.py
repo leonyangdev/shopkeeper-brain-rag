@@ -482,17 +482,28 @@ class IndexingPipeline:
             )
             return self._summarize(metadata, parsed, len(chunks), len(ordered))
 
+        # 阶段 3 起索引同时写入稀疏向量：稀疏召回与稠密召回共用一次前向，
+        # 不需要额外的 BM25 组件。若这里仍写空稀疏向量，稀疏检索会永远
+        # 命中不了任何切片，且不会报错 —— 属于最难排查的一类静默故障。
         embedding = self._embedder.embed_documents(
             [chunk.text for chunk in chunks],
-            with_sparse=False,
+            with_sparse=True,
         )
+        if embedding.sparse_vectors is None:
+            raise ShopkeeperBrainError("嵌入器未返回稀疏向量，无法完成阶段 3 索引")
         records = [
             ChunkRecord(
                 chunk=chunk,
                 document=metadata,
                 dense_vector=dense,
+                sparse_vector=sparse,
             )
-            for chunk, dense in zip(chunks, embedding.dense_vectors, strict=True)
+            for chunk, dense, sparse in zip(
+                chunks,
+                embedding.dense_vectors,
+                embedding.sparse_vectors,
+                strict=True,
+            )
         ]
         self._dump_stage(
             dump_dir,
@@ -501,6 +512,9 @@ class IndexingPipeline:
                 "doc_id": metadata.doc_id,
                 "chunk_count": len(records),
                 "dimension": self._embedder.dimension,
+                "sparse_terms_total": sum(
+                    len(record.sparse_vector or {}) for record in records
+                ),
                 # 只保留第一条完整向量，便于人工核对数值
                 "first_vector": {
                     "chunk_id": records[0].chunk.chunk_id,

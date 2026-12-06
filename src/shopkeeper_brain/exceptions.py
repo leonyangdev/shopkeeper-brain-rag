@@ -48,6 +48,10 @@ class RetrievalError(ShopkeeperBrainError):
     """检索阶段错误。"""
 
 
+class RerankError(ShopkeeperBrainError):
+    """精排阶段错误（模型缺失、推理异常等）。"""
+
+
 class GenerationError(ShopkeeperBrainError):
     """答案生成阶段错误（LLM 调用失败、响应无法解析等）。"""
 

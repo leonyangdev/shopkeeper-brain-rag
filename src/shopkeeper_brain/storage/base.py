@@ -33,8 +33,8 @@ class ChunkRecord:
         document: 切片所属文档的元数据。其中品牌、型号、文档类型等字段会被
             冗余写进切片行，用于检索过滤。
         dense_vector: 稠密向量。
-        sparse_vector: 稀疏向量（token id → 权重）。阶段 1 为 None，
-            阶段 3 启用。
+        sparse_vector: 稀疏向量（token id → 权重）。阶段 1/2 为 None，
+            阶段 3 起启用。
     """
 
     chunk: Chunk
@@ -121,6 +121,34 @@ class BaseVectorStore(ABC):
 
         Returns:
             按相似度降序的召回结果，`source` 为 DENSE。
+        """
+
+    @abstractmethod
+    def search_sparse(
+        self,
+        vector: dict[int, float],
+        top_k: int,
+        *,
+        tenant_id: str | None = None,
+        expr: str | None = None,
+        include_inactive: bool = False,
+    ) -> list[RetrievedChunk]:
+        """稀疏向量检索。
+
+        稀疏向量的分值是「查询词权重 × 文档词权重」的内积，量纲与稠密
+        余弦相似度完全不同，因此调用方不能把两路分数直接比较大小；
+        融合必须走只看排名的 RRF，或先做归一化。
+
+        Args:
+            vector: 查询稀疏向量（token id → 权重）。空字典直接返回空列表，
+                因为空稀疏向量在 Milvus 中无法形成有意义的检索条件。
+            top_k: 返回数量。
+            tenant_id: 租户过滤。省略时不过滤租户。
+            expr: 额外的标量过滤表达式。
+            include_inactive: 是否包含已软删除切片。默认 False。
+
+        Returns:
+            按内积降序的召回结果，`source` 为 SPARSE。
         """
 
     @abstractmethod

@@ -14,6 +14,8 @@
 
 **阶段 2.1 · MinerU 解析、最佳实践切片与图片增强 —— 已完成。**
 
+**阶段 3 · 检索增强与消融实验 —— 已完成**（tag `v3`）。
+
 阶段 1 交付：`uv` 工程（Python 3.12 + ruff + pytest）、Milvus 基础设施编排、`core/` 领域模型与 8 个消融开关、Graph 空对象预留、完整索引链路（PyMuPDF + RapidOCR 解析、标题感知切分、BGE-M3 向量化、Milvus 写入）、VitePress 文档站、`Makefile` 与 `.vscode` 一键启动。
 
 阶段 1 实测：45 份 PDF → 38 份合并文档（6 组同内容多型号）→ 1497 个切片；8 份扫描件全部 OCR 成功并缓存；索引 doc_id 与评测集 38/38 对齐；schema 含 30 个字段（`entity_ids` / `sparse_vector` 等预留就位）；型号过滤与软删除过滤验证通过；79 项单元测试 + 4 项 Milvus 集成测试通过；`ruff check` 零告警。
@@ -24,9 +26,26 @@
 
 阶段 2.1 交付：38/38 份 PDF 全部 MinerU 解析（L420x 用 `standard + txt`，不回退旧 OCR）；`best_practice` 切片 300/30；Qwen2.5-VL 图片标题/描述 + MinIO，图片 URL 回写 Markdown；header 误判修复恢复 q018；q068 新增覆盖。
 
-阶段 2.1 同题集实测（同一批 67 题、88 个黄金 chunk）：Recall@5 **0.4279 → 0.5075（+7.96 pp，+18.6%）**，MRR@10 **0.3366 → 0.3871（+15.0%）**，HitRate@5 **0.5075 → 0.5821（+7.46 pp）**；`table_figure` 提升最明显，`exact_code` 退化（45.83% → 33.33%）已记录，留待阶段 3 稀疏召回优化。
+阶段 2.1 同题集实测（同一批 67 题、88 个黄金 chunk）：Recall@5 **0.4279 → 0.5075（+7.96 pp，+18.6%）**，MRR@10 **0.3366 → 0.3871（+15.0%）**，HitRate@5 **0.5075 → 0.5821（+7.46 pp）**；`table_figure` 提升最明显，`exact_code` 退化（45.83% → 33.33%）已记录；阶段 3 复核发现其中相当一部分来自 MPS/ef 评测环境，重基线后为 62.50%。
 
-下一步：阶段 3 · 稀疏召回 + RRF 融合 + BGE 精排的单一变量消融。
+阶段 3 交付：BGE-M3 稀疏召回 + RRF 融合 + BGE cross-encoder 精排 + LLM 查询改写 + HyDE；`eval_retrieval.py --matrix` 一键跑 A~F 六组单一变量实验；`backfill_sparse_vectors.py` 给旧索引回填稀疏向量；`build_trend_report.py` 输出可直接绘图的 `trend.csv` / `trend.json`。
+
+阶段 3 实测（同一批 67 题，统一 CPU 查询嵌入 + `DENSE_SEARCH_EF=512`）：
+
+| 组 | 累计配置 | Recall@5 | MRR@10 | HitRate@5 | 延迟 mean |
+|---|---|---:|---:|---:|---:|
+| A | 稠密基线 | 55.97% | 0.4379 | 64.18% | 92 ms |
+| B | A + 稀疏召回 | **60.70%** | 0.4467 | 68.66% | 177 ms |
+| C | B + RRF 融合 | 59.95% | 0.4283 | 67.16% | 177 ms |
+| D | C + 精排 | **67.91%** | **0.5565** | **76.12%** | 2.35 s |
+| E | D + 查询改写 | 66.42% | 0.5472 | 74.63% | 3.35 s |
+| F | D + HyDE | 66.42% | 0.5117 | 73.13% | 6.84 s |
+
+关键结论：稀疏召回便宜且有效（+4.73 pp）；RRF 默认没有跑赢简单交错；精排单项增益最大（+7.96 pp）但延迟约 13 倍；查询改写当前语料无收益；HyDE 对 `single_hop` 有效却让 `exact_code` 从 75.00% 掉到 45.83%。**推荐默认配置为 D**，低延迟场景用 B。完整报告见[阶段 3 · 检索增强与消融](docs/phases/phase-3.md)。
+
+> v2.1 的 50.75% 是历史环境（MPS 查询嵌入 + 默认 ef）下的数字；A 的 55.97% 是统一到 CPU + `ef=512` 后的重新基线，**不是阶段 3 的技术增益**。阶段 3 的增量只看 A → B → C → D → E/F。
+
+下一步：阶段 4 · FastAPI 服务化与 Next.js 前端。
 
 ## 快速开始
 
@@ -66,7 +85,7 @@ uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对
 uv run python scripts/inspect_schema.py        # 索引结果、schema 与型号过滤检查
 ```
 
-全部通过，说明本地环境与阶段 1 验收一致。
+全部通过，说明本地环境与阶段 3 的验收结果一致。
 
 想在宿主机直接调文档站（而非容器）：先 `docker compose -f docker-compose.infra.yml stop docs` 让出 5173，再 `make docs-dev`，依赖需先 `cd docs && pnpm install`。
 
@@ -77,8 +96,9 @@ uv run python scripts/inspect_schema.py        # 索引结果、schema 与型号
 ## 文档
 
 - [文档站](docs/index.md) —— 快速启动、架构说明、源码阅读指引（`make docs-dev` 本地预览）
+- [阶段 3 · 检索增强与消融](docs/phases/phase-3.md) —— A~F 矩阵、分维度指标、推荐配置与趋势数据
 - [阶段 2.1 · MinerU 与切片升级](docs/phases/phase-2.1.md) —— v2.1 的解析、图片增强与同题集指标
-- [PLAN.md](PLAN.md) —— 0~8 九阶段规划 + v2.1 迭代与验收标准
+- [PLAN.md](PLAN.md) —— 0~8 九阶段规划 + v2.1/v3 迭代与验收标准
 - [AGENTS.md](AGENTS.md) —— 开发规则总纲（分层、注释、提交、消融开关、评测集）
 
 ## 目录
@@ -103,11 +123,11 @@ src/shopkeeper_brain/
 └── utils/           日志、哈希、文本工具
 ```
 
-阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；融合、精排、查询理解、API 随阶段 3~4 落地。
+阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；阶段 3 已实现 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/`、`query/`，索引阶段开始写入稀疏向量；API 随阶段 4 落地，图谱与自修正分别留到阶段 5/6。
 
-## 阶段 2 常用命令
+## 检索评测常用命令
 
-评测数据有生成顺序：**标注 → 检索基线 →（可选）生成判定**，跳步会直接报错。
+评测数据有生成顺序：**标注 → 检索基线 → 消融矩阵 →（可选）生成判定**，跳步会直接报错。
 
 ```bash
 # 端到端问答（答案 + 页码引用）
@@ -126,6 +146,19 @@ uv run python scripts/eval_retrieval.py \
   --ids-file data/eval/annotation/v2_scored_ids.txt \
   --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
   --output data/eval/reports/v2.1_common67.json
+
+# 2.2 旧索引首次启用稀疏召回：回填 sparse_vector（不重新解析/切片）
+uv run python scripts/backfill_sparse_vectors.py
+
+# 2.3 阶段 3 A~F 消融矩阵（CPU 查询嵌入保证可复现，MPS 精排保证速度）
+EMBEDDING_DEVICE=cpu RERANK_DEVICE=mps \
+uv run python scripts/eval_retrieval.py --matrix \
+  --ids-file data/eval/annotation/v2_scored_ids.txt \
+  --top-k 20 \
+  --output-dir data/eval/reports/phase3
+
+# 2.4 生成趋势图数据（trend.csv / trend.json）
+uv run python scripts/build_trend_report.py
 
 # 3. 生成质量人工判定辅助（可选；会调用云端 LLM 并产生费用）
 uv run python scripts/eval_generation.py --split dev \

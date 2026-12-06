@@ -29,7 +29,13 @@ from shopkeeper_brain.core.retrieval import GraphPath, RetrievedChunk
 from shopkeeper_brain.exceptions import ConfigError, ShopkeeperBrainError
 from shopkeeper_brain.generation.generator import AnswerGenerator
 from shopkeeper_brain.knowledge_graph.augmenter import GraphAugmenter
+from shopkeeper_brain.query.base import (
+    BaseHypotheticalDocumentGenerator,
+    BaseQueryRewriter,
+)
+from shopkeeper_brain.rerank.base import BaseReranker
 from shopkeeper_brain.retrieval.base import BaseRetriever
+from shopkeeper_brain.retrieval.fusion.base import BaseFusion
 from shopkeeper_brain.retrieval.registry import RetrieverRegistry
 from shopkeeper_brain.utils.logging import get_logger, get_trace_id
 
@@ -57,6 +63,9 @@ class RAGState:
 
     trace_id: str
     question: str
+    # 实际用于召回与精排的查询文本。查询改写/HyDE 开启时与 question 不同；
+    # 保留它，评测与调试才能判断「指标变化来自改写还是来自排序」。
+    retrieval_query: str = ""
     recall_results: dict[RecallSource, tuple[RetrievedChunk, ...]] = field(
         default_factory=dict
     )
@@ -76,7 +85,16 @@ class RAGPipeline:
         ablation: AblationConfig,
         augmenter: GraphAugmenter,
         generator: AnswerGenerator | None = None,
+        fusion: BaseFusion | None = None,
+        reranker: BaseReranker | None = None,
+        query_rewriter: BaseQueryRewriter | None = None,
+        hypothetical_document_generator: (
+            BaseHypotheticalDocumentGenerator | None
+        ) = None,
         top_k_by_source: dict[RecallSource, int] | None = None,
+        fusion_top_k: int = 50,
+        rerank_candidate_top_k: int = 50,
+        rerank_output_top_k: int = 20,
         context_top_k: int = 5,
         tenant_id: str = "default",
     ) -> None:
@@ -89,7 +107,20 @@ class RAGPipeline:
             ablation: 本次运行的消融开关快照。
             augmenter: 图谱增强器。阶段 2 传 `NoopGraphAugmenter`。
             generator: 答案生成器。只跑检索评测时可为 None。
+            fusion: 多路融合实现。`enable_fusion=True` 时必须注入；
+                为 None 时降级为「按名次交错拼接」。
+            reranker: 精排实现。`enable_rerank=True` 时必须注入；
+                为 None 时跳过精排并告警。
+            query_rewriter: 查询改写实现。`enable_query_rewrite=True` 时
+                必须注入；为 None 时跳过改写并告警。
+            hypothetical_document_generator: HyDE 实现。
+                `enable_hypothetical_document=True` 时必须注入；
+                为 None 时跳过并告警。
             top_k_by_source: 每路召回数量。未提供的来源使用 30。
+            fusion_top_k: 融合后保留的候选数。需要大于评测深度，
+                否则 Recall@k 会被融合阶段的截断人为压低。
+            rerank_candidate_top_k: 送进 cross-encoder 的候选数。
+            rerank_output_top_k: 精排后保留的候选数。应大于等于评测深度。
             context_top_k: 送进 Prompt 的切片数量上限。
             tenant_id: 租户 ID。
         """
@@ -97,31 +128,33 @@ class RAGPipeline:
         self._ablation = ablation
         self._augmenter = augmenter
         self._generator = generator
+        self._fusion = fusion
+        self._reranker = reranker
+        self._query_rewriter = query_rewriter
+        self._hypothetical_document_generator = hypothetical_document_generator
         self._top_k_by_source = top_k_by_source or {}
+        self._fusion_top_k = fusion_top_k
+        self._rerank_candidate_top_k = rerank_candidate_top_k
+        self._rerank_output_top_k = rerank_output_top_k
         self._context_top_k = context_top_k
         self._tenant_id = tenant_id
         self._warn_unimplemented_switches(ablation)
 
     @staticmethod
     def _warn_unimplemented_switches(ablation: AblationConfig) -> None:
-        """告警「开关开启但阶段 2 尚未实现」的配置。
+        """告警「开关开启但当前阶段尚未实现」的配置。
 
         为什么不能静默忽略：评测报告会记录开关快照。若配置写着
-        `enable_rerank=true`，实际却没做精排，指标就会被错误归因到精排上。
-        显式告警迫使使用者要么关掉开关，要么等阶段 3 实现后再打开。
+        `enable_self_correction=true`，实际却没做自修正，指标就会被错误
+        归因到自修正上。显式告警迫使使用者要么关掉开关，要么等阶段 6
+        实现后再打开。
         """
         ignored: list[str] = []
-        if ablation.enable_query_rewrite:
-            ignored.append("enable_query_rewrite")
-        if ablation.enable_hypothetical_document:
-            ignored.append("enable_hypothetical_document")
-        if ablation.enable_rerank:
-            ignored.append("enable_rerank")
         if ablation.enable_self_correction:
             ignored.append("enable_self_correction")
         if ignored:
             logger.warning(
-                "以下开关在阶段 2 尚未实现，本次被忽略",
+                "以下开关在当前阶段尚未实现，本次被忽略",
                 switches=ignored,
                 hint="跑基线时建议显式 --disable 这些开关，保证报告与实际执行一致",
             )
@@ -147,14 +180,18 @@ class RAGPipeline:
         """
         resolved_trace_id = trace_id or get_trace_id()
         self._ablation.ensure_valid()
+        retrieval_query = self._understand_query(question)
         requested = self._requested_top_k()
         recall = self._registry.retrieve_all(
-            question,
+            retrieval_query,
             requested,
             tenant_id=self._tenant_id,
         )
 
-        ordered = self._order_contexts(recall)
+        # 精排始终用原始问题：查询改写/HyDE 是召回辅助，不应改变「用户到底
+        # 在问什么」这一相关性判断基准。用 HyDE 文本精排还会把模型自己编的
+        # 内容当成评判标准，放大幻觉。
+        ordered = self._order_contexts(recall, query=question)
         contexts = ordered[: self._context_top_k]
         augmented = self._augment(question, contexts)
         graph_context = tuple(
@@ -174,6 +211,7 @@ class RAGPipeline:
         return RAGState(
             trace_id=resolved_trace_id,
             question=question,
+            retrieval_query=retrieval_query,
             recall_results={source: tuple(items) for source, items in recall.items()},
             ranked_chunk_ids=tuple(chunk.chunk_id for chunk in ordered),
             contexts=tuple(augmented),
@@ -204,6 +242,35 @@ class RAGPipeline:
         )
         return replace(state, answer=answer)
 
+    def _understand_query(self, question: str) -> str:
+        """按开关执行查询理解，返回实际用于召回的查询文本。
+
+        改写与 HyDE 是两项独立技术，可以同时开启：先改写补全约束，再基于
+        改写后的查询生成假设文档。矩阵实验里它们分别与 D 组合，不会同时开，
+        但实现上按顺序组合，避免出现「两个开关都打开时行为未定义」。
+
+        Args:
+            question: 用户原始问题。
+
+        Returns:
+            用于召回的查询文本。开关关闭或实现缺失时原样返回问题。
+        """
+        retrieval_query = question
+        if self._ablation.enable_query_rewrite:
+            if self._query_rewriter is None:
+                logger.warning("开关要求查询改写，但未注入改写实现，跳过")
+            else:
+                retrieval_query = self._query_rewriter.rewrite(retrieval_query)
+
+        if self._ablation.enable_hypothetical_document:
+            if self._hypothetical_document_generator is None:
+                logger.warning("开关要求 HyDE，但未注入生成实现，跳过")
+            else:
+                retrieval_query = self._hypothetical_document_generator.generate(
+                    retrieval_query
+                )
+        return retrieval_query
+
     def _requested_top_k(self) -> dict[RecallSource, int]:
         """把开关转换成「每路要取多少条」。
 
@@ -217,21 +284,86 @@ class RAGPipeline:
     def _order_contexts(
         self,
         recall: dict[RecallSource, list[RetrievedChunk]],
+        *,
+        query: str,
     ) -> list[RetrievedChunk]:
-        """把多路结果整理成一份候选列表。
+        """把多路结果整理成一份候选列表，并按开关决定是否精排。
 
-        阶段 2 只有稠密一路，顺序即检索顺序。多路时先按路拼接：
-        关掉融合的降级路径就是「各路按分数直接拼接」，不应报错。
+        单路时保持召回顺序。多路且关闭融合时走降级路径：按名次交错拼接
+        （dense#1、sparse#1、dense#2、sparse#2……），并去重。
 
-        TODO(阶段 3): `enable_fusion=True` 时改为 RRF 融合，权重可配；
-        当前多路且开启融合只是记录告警并使用拼接，因为 RRF 尚未实现。
+        为什么降级路径用「交错」而不是「按原始分数排序」：
+        稠密余弦相似度通常在 0~1，而稀疏内积是词权重乘积和，可能到几十。
+        直接按原始分数排序等于让稀疏一路独占前排，测出来的是「量纲差异」
+        而不是「稀疏召回有没有用」。归一化分数排序又已经是一种融合，
+        会让 C 组的 RRF 失去对照。交错拼接不引入任何分数假设，是最纯粹的
+        「多路结果都在场，但还没做融合」基线。
         """
-        if len(recall) > 1 and self._ablation.enable_fusion:
-            logger.warning(
-                "多路召回已开启，但阶段 2 尚未实现融合，暂按各路拼接",
-                sources=[str(source) for source in recall],
+        if len(recall) <= 1:
+            ordered = [chunk for items in recall.values() for chunk in items]
+        elif self._ablation.enable_fusion and self._fusion is not None:
+            ordered = self._fusion.fuse(recall, top_k=self._fusion_top_k)
+        else:
+            if self._ablation.enable_fusion:
+                logger.warning(
+                    "开关要求融合，但未注入融合实现，降级为按名次交错拼接",
+                    sources=[str(source) for source in recall],
+                )
+            ordered = self._interleave_by_rank(recall)
+
+        if not self._ablation.enable_rerank:
+            return ordered
+        if self._reranker is None:
+            logger.warning("开关要求精排，但未注入精排实现，保持融合顺序")
+            return ordered
+        if len(ordered) <= 1:
+            # 只有一条候选时重排没有意义，但精排模型的输出截断仍应生效，
+            # 否则评测深度与生成上下文会随召回数量漂移。
+            return ordered[: self._rerank_output_top_k]
+
+        candidates = ordered[: self._rerank_candidate_top_k]
+        try:
+            return self._reranker.rerank(
+                query,
+                candidates,
+                top_k=self._rerank_output_top_k,
             )
-        return [chunk for items in recall.values() for chunk in items]
+        except ShopkeeperBrainError as error:
+            # 精排是增强而非依赖。模型加载失败或推理异常时，保留融合顺序
+            # 仍然能作答；若在这里抛错，一个可选组件会拖垮整个问答链路。
+            logger.warning(
+                "精排失败，降级为融合顺序",
+                error=str(error),
+                candidates=len(candidates),
+            )
+            return candidates[: self._rerank_output_top_k]
+
+    @staticmethod
+    def _interleave_by_rank(
+        recall: dict[RecallSource, list[RetrievedChunk]],
+    ) -> list[RetrievedChunk]:
+        """按名次交错拼接多路结果。
+
+        Args:
+            recall: 各路召回结果，允许某一路为空。
+
+        Returns:
+            去重后的候选列表，顺序为 dense#1、sparse#1、dense#2、sparse#2……
+            同一 chunk 只保留首次出现的那一条。
+        """
+        merged: list[RetrievedChunk] = []
+        seen: set[str] = set()
+        longest = max((len(items) for items in recall.values()), default=0)
+        for position in range(longest):
+            for items in recall.values():
+                if position >= len(items):
+                    continue
+                chunk = items[position]
+                if chunk.chunk_id in seen:
+                    continue
+                seen.add(chunk.chunk_id)
+                merged.append(chunk)
+        return merged
 
     def _augment(
         self,

@@ -1,0 +1,9 @@
+step,label,config,questions,recall_at_1_pct,recall_at_3_pct,recall_at_5_pct,mrr_at_10,hit_rate_at_5_pct,latency_mean_ms,latency_p95_ms,notes
+baseline_phase2,v2.0 · PyMuPDF + recursive,dense-only,67,17.16,32.59,42.79,0.3366,50.75,42.3,53.3,历史基线：MPS 查询嵌入 + 默认 ef
+v2.1_common67,v2.1 · MinerU + best_practice,dense-only,67,17.91,45.02,50.75,0.3871,58.21,41.6,46.5,历史基线：MPS 查询嵌入 + 默认 ef
+A_dense_baseline,A = 稠密基线,dense-only,67,21.64,48.76,55.97,0.4379,64.18,91.7,109.5,重新基线：同一索引，CPU 查询嵌入 + ef=512（非技术增益）
+B_sparse,B = A + 稀疏召回,"dense+sparse, interleave",67,21.64,48.01,60.7,0.4467,68.66,177.4,212.4,阶段 3 消融（CPU 嵌入 + ef=512）
+C_rrf,C = B + RRF 融合,"dense+sparse, RRF",67,18.66,49.75,59.95,0.4283,67.16,176.8,210.3,阶段 3 消融（CPU 嵌入 + ef=512）
+D_rerank,D = C + 精排,"dense+sparse, RRF, rerank",67,34.08,55.22,67.91,0.5565,76.12,2354.6,2815.7,阶段 3 消融（CPU 嵌入 + ef=512）
+E_query_rewrite,E = D + 查询改写,D + query rewrite,67,34.08,54.73,66.42,0.5472,74.63,3354.8,3965.0,阶段 3 消融（CPU 嵌入 + ef=512）
+F_hyde,F = D + HyDE,D + HyDE,67,28.86,56.72,66.42,0.5117,73.13,6835.9,12686.5,阶段 3 消融（CPU 嵌入 + ef=512）

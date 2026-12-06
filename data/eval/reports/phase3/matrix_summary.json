@@ -1,0 +1,610 @@
+{
+  "generated_at": "2026-12-06T05:08:29.163650+00:00",
+  "eval_set": "data/eval/retrieval_set.jsonl",
+  "split": "all",
+  "top_k": 20,
+  "questions_total": 67,
+  "questions_scored": 67,
+  "groups": [
+    {
+      "key": "A_dense_baseline",
+      "label": "A = 稠密基线",
+      "baseline": null,
+      "report_path": "data/eval/reports/phase3/A_dense_baseline.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": false,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": false,
+        "enable_self_correction": false,
+        "enable_sparse_recall": false
+      },
+      "config_fingerprint": "b5c331cd",
+      "metrics": {
+        "recall": {
+          "1": 0.2164,
+          "3": 0.4876,
+          "5": 0.5597
+        },
+        "mrr_at_k": 0.4379,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.6418
+        },
+        "hit_k": 5,
+        "evaluated": 67,
+        "skipped": 0
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.125,
+            "3": 0.5,
+            "5": 0.5625
+          },
+          "mrr_at_k": 0.3212,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.5625
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2188,
+            "3": 0.4167,
+            "5": 0.5
+          },
+          "mrr_at_k": 0.5938,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8125
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.4167,
+            "3": 0.5833,
+            "5": 0.625
+          },
+          "mrr_at_k": 0.5813,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.6667
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.2857,
+            "3": 0.4286,
+            "5": 0.5714
+          },
+          "mrr_at_k": 0.369,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.5714
+          },
+          "hit_k": 5,
+          "evaluated": 7,
+          "skipped": 0
+        }
+      },
+      "latency_ms": {
+        "mean": 91.7,
+        "p50": 91.7,
+        "p95": 109.5,
+        "max": 113.5
+      }
+    },
+    {
+      "key": "B_sparse",
+      "label": "B = A + 稀疏召回",
+      "baseline": "A_dense_baseline",
+      "report_path": "data/eval/reports/phase3/B_sparse.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": false,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": false,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "6944e245",
+      "metrics": {
+        "recall": {
+          "1": 0.2164,
+          "3": 0.4801,
+          "5": 0.607
+        },
+        "mrr_at_k": 0.4467,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.6866
+        },
+        "hit_k": 5,
+        "evaluated": 67,
+        "skipped": 0
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.125,
+            "3": 0.5,
+            "5": 0.6562
+          },
+          "mrr_at_k": 0.3315,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.6562
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2188,
+            "3": 0.3854,
+            "5": 0.4792
+          },
+          "mrr_at_k": 0.5839,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.4167,
+            "3": 0.5833,
+            "5": 0.6667
+          },
+          "mrr_at_k": 0.6022,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.2857,
+            "3": 0.4286,
+            "5": 0.5714
+          },
+          "mrr_at_k": 0.3929,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.5714
+          },
+          "hit_k": 5,
+          "evaluated": 7,
+          "skipped": 0
+        }
+      },
+      "latency_ms": {
+        "mean": 177.4,
+        "p50": 181.0,
+        "p95": 212.4,
+        "max": 241.6
+      }
+    },
+    {
+      "key": "C_rrf",
+      "label": "C = B + RRF 融合",
+      "baseline": "B_sparse",
+      "report_path": "data/eval/reports/phase3/C_rrf.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": true,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": false,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "82dbd32f",
+      "metrics": {
+        "recall": {
+          "1": 0.1866,
+          "3": 0.4975,
+          "5": 0.5995
+        },
+        "mrr_at_k": 0.4283,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.6716
+        },
+        "hit_k": 5,
+        "evaluated": 67,
+        "skipped": 0
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.125,
+            "3": 0.5,
+            "5": 0.6562
+          },
+          "mrr_at_k": 0.3477,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.6562
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.1562,
+            "3": 0.3958,
+            "5": 0.4479
+          },
+          "mrr_at_k": 0.4995,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.6875
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.3333,
+            "3": 0.6667,
+            "5": 0.75
+          },
+          "mrr_at_k": 0.5861,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8333
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.2857,
+            "3": 0.4286,
+            "5": 0.4286
+          },
+          "mrr_at_k": 0.3635,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.4286
+          },
+          "hit_k": 5,
+          "evaluated": 7,
+          "skipped": 0
+        }
+      },
+      "latency_ms": {
+        "mean": 176.8,
+        "p50": 180.4,
+        "p95": 210.3,
+        "max": 240.4
+      }
+    },
+    {
+      "key": "D_rerank",
+      "label": "D = C + 精排",
+      "baseline": "C_rrf",
+      "report_path": "data/eval/reports/phase3/D_rerank.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": true,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": true,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "57ca8bc2",
+      "metrics": {
+        "recall": {
+          "1": 0.3408,
+          "3": 0.5522,
+          "5": 0.6791
+        },
+        "mrr_at_k": 0.5565,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.7612
+        },
+        "hit_k": 5,
+        "evaluated": 67,
+        "skipped": 0
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.2812,
+            "3": 0.5625,
+            "5": 0.7812
+          },
+          "mrr_at_k": 0.474,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.7812
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2083,
+            "3": 0.4375,
+            "5": 0.4688
+          },
+          "mrr_at_k": 0.6011,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.5417,
+            "3": 0.6667,
+            "5": 0.75
+          },
+          "mrr_at_k": 0.6948,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8333
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.5714,
+            "3": 0.5714,
+            "5": 0.5714
+          },
+          "mrr_at_k": 0.5952,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.5714
+          },
+          "hit_k": 5,
+          "evaluated": 7,
+          "skipped": 0
+        }
+      },
+      "latency_ms": {
+        "mean": 2354.6,
+        "p50": 2301.2,
+        "p95": 2815.7,
+        "max": 3110.5
+      }
+    },
+    {
+      "key": "E_query_rewrite",
+      "label": "E = D + 查询改写",
+      "baseline": "D_rerank",
+      "report_path": "data/eval/reports/phase3/E_query_rewrite.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": true,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": true,
+        "enable_rerank": true,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "fd175055",
+      "metrics": {
+        "recall": {
+          "1": 0.3408,
+          "3": 0.5473,
+          "5": 0.6642
+        },
+        "mrr_at_k": 0.5472,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.7463
+        },
+        "hit_k": 5,
+        "evaluated": 67,
+        "skipped": 0
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.2812,
+            "3": 0.5625,
+            "5": 0.75
+          },
+          "mrr_at_k": 0.4674,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2083,
+            "3": 0.4167,
+            "5": 0.4688
+          },
+          "mrr_at_k": 0.575,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.5417,
+            "3": 0.6667,
+            "5": 0.75
+          },
+          "mrr_at_k": 0.6948,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8333
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.5714,
+            "3": 0.5714,
+            "5": 0.5714
+          },
+          "mrr_at_k": 0.5952,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.5714
+          },
+          "hit_k": 5,
+          "evaluated": 7,
+          "skipped": 0
+        }
+      },
+      "latency_ms": {
+        "mean": 3354.8,
+        "p50": 3304.6,
+        "p95": 3965.0,
+        "max": 4741.5
+      }
+    },
+    {
+      "key": "F_hyde",
+      "label": "F = D + HyDE",
+      "baseline": "D_rerank",
+      "report_path": "data/eval/reports/phase3/F_hyde.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": true,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": true,
+        "enable_query_rewrite": false,
+        "enable_rerank": true,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "c2dcb2ad",
+      "metrics": {
+        "recall": {
+          "1": 0.2886,
+          "3": 0.5672,
+          "5": 0.6642
+        },
+        "mrr_at_k": 0.5117,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.7313
+        },
+        "hit_k": 5,
+        "evaluated": 67,
+        "skipped": 0
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.3125,
+            "3": 0.6875,
+            "5": 0.8438
+          },
+          "mrr_at_k": 0.5315,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8438
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2083,
+            "3": 0.4688,
+            "5": 0.5
+          },
+          "mrr_at_k": 0.6,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.25,
+            "3": 0.375,
+            "5": 0.4583
+          },
+          "mrr_at_k": 0.348,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.5
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.4286,
+            "3": 0.5714,
+            "5": 0.5714
+          },
+          "mrr_at_k": 0.5,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.5714
+          },
+          "hit_k": 5,
+          "evaluated": 7,
+          "skipped": 0
+        }
+      },
+      "latency_ms": {
+        "mean": 6835.9,
+        "p50": 5871.6,
+        "p95": 12686.5,
+        "max": 13515.2
+      }
+    }
+  ]
+}

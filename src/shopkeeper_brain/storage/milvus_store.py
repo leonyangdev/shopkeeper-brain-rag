@@ -1,13 +1,13 @@
 """Milvus 向量存储实现。
 
-职责：封装 collection 建表、upsert、软删除、稠密检索与原始行查询。
+职责：封装 collection 建表、upsert、软删除、稠密/稀疏检索与原始行查询。
 
 在分层中的位置：能力层 storage 的具体实现，实现 `BaseVectorStore` 契约。
 
 设计要点：
 - **schema 必须一次建齐**：Milvus 新增字段需要重建 collection 并重灌全部数据。
-  因此 `sparse_vector`、`entity_ids`、`parent_chunk_id`、`extra` 等阶段 3~5
-  才会用到的字段在阶段 1 就建好，写入默认值。
+  因此 `sparse_vector`、`entity_ids`、`parent_chunk_id`、`extra` 等后续阶段
+  才会用到的字段在阶段 1 就建好，写入默认值；`sparse_vector` 从阶段 3 起正式填充。
 - **文档级字段冗余到切片行**：检索时的标量过滤只能作用于当前 collection。
   把 `product_models`、`brand`、`doc_type` 等冗余到每个切片行，才能实现
   「在 G540 的手册里找内存安装」这类组合过滤。这是向量库的常规去规范化。
@@ -113,16 +113,24 @@ _SCHEMA_FIELDS = frozenset([*_OUTPUT_FIELDS, FIELD_DENSE_VECTOR, FIELD_SPARSE_VE
 class MilvusVectorStore(BaseVectorStore):
     """基于 Milvus 的向量存储。"""
 
-    def __init__(self, uri: str, collection_name: str, dimension: int = EMBEDDING_DIM):
+    def __init__(
+        self,
+        uri: str,
+        collection_name: str,
+        dimension: int = EMBEDDING_DIM,
+        search_ef: int = 512,
+    ):
         """初始化并建立连接。
 
         Args:
             uri: Milvus 连接地址，如 `http://localhost:19530`。
             collection_name: collection 名称。
             dimension: 稠密向量维度。由嵌入模型决定，换模型必须重建 collection。
+            search_ef: 稠密 HNSW 检索的 ef。越大越接近精确检索，召回越稳定。
         """
         self._collection = collection_name
         self._dimension = dimension
+        self._search_ef = search_ef
         try:
             self._client = MilvusClient(uri=uri)
         except Exception as error:
@@ -273,6 +281,29 @@ class MilvusVectorStore(BaseVectorStore):
         except Exception as error:
             raise StorageError(f"写入 Milvus 失败：{error}") from error
 
+    def upsert_raw_rows(self, rows: list[dict]) -> None:
+        """按主键覆盖写入完整行。
+
+        仅供维护脚本使用（如为已有数据回填稀疏向量）。业务写入必须走
+        `upsert`，因为那里会做领域模型到 schema 的映射与类型校验；
+        直接写原始字典一旦漏字段，Milvus 可能静默写入默认值而不是报错。
+
+        Args:
+            rows: 完整行列表，键必须是 schema 字段。schema 之外的键会被剔除。
+        """
+        if not rows:
+            return
+        sanitized = [
+            {key: value for key, value in row.items() if key in _SCHEMA_FIELDS}
+            for row in rows
+        ]
+        try:
+            for start in range(0, len(sanitized), _UPSERT_BATCH_SIZE):
+                batch = sanitized[start : start + _UPSERT_BATCH_SIZE]
+                self._client.upsert(collection_name=self._collection, data=batch)
+        except Exception as error:
+            raise StorageError(f"回填写入 Milvus 失败：{error}") from error
+
     def delete_by_document(self, doc_id: str) -> None:
         """物理删除文档的全部切片。"""
         try:
@@ -347,6 +378,75 @@ class MilvusVectorStore(BaseVectorStore):
         include_inactive: bool = False,
     ) -> list[RetrievedChunk]:
         """稠密向量检索。"""
+        return self._search(
+            [list(vector)],
+            anns_field=FIELD_DENSE_VECTOR,
+            metric_type="COSINE",
+            source=RecallSource.DENSE,
+            top_k=top_k,
+            tenant_id=tenant_id,
+            expr=expr,
+            include_inactive=include_inactive,
+        )
+
+    def search_sparse(
+        self,
+        vector: dict[int, float],
+        top_k: int,
+        *,
+        tenant_id: str | None = None,
+        expr: str | None = None,
+        include_inactive: bool = False,
+    ) -> list[RetrievedChunk]:
+        """稀疏向量检索。
+
+        为什么空字典直接返回：Milvus 对空稀疏向量的检索要么报错，要么
+        返回距离为 0 的全量结果，两者都不是调用方想要的「没有有效词项」。
+        在存储层拦截，调用方只需要处理空列表这一种情况。
+        """
+        if not vector:
+            return []
+        return self._search(
+            [dict(vector)],
+            anns_field=FIELD_SPARSE_VECTOR,
+            metric_type="IP",
+            source=RecallSource.SPARSE,
+            top_k=top_k,
+            tenant_id=tenant_id,
+            expr=expr,
+            include_inactive=include_inactive,
+        )
+
+    def _search(
+        self,
+        data: list[list[float]] | list[dict[int, float]],
+        *,
+        anns_field: str,
+        metric_type: str,
+        source: RecallSource,
+        top_k: int,
+        tenant_id: str | None,
+        expr: str | None,
+        include_inactive: bool,
+    ) -> list[RetrievedChunk]:
+        """执行一次向量检索并把命中转换成领域对象。
+
+        Args:
+            data: 查询向量。稠密是 `[list[float]]`，稀疏是 `[dict[int, float]]`。
+            anns_field: 向量字段名。
+            metric_type: 度量方式。
+            source: 命中结果的来源标记，决定返回值里的 `RecallSource`。
+            top_k: 返回数量。
+            tenant_id: 租户过滤。
+            expr: 额外标量过滤。
+            include_inactive: 是否包含已软删除切片。
+
+        Returns:
+            按分数降序的召回结果。
+
+        Raises:
+            StorageError: Milvus 检索失败。
+        """
         if top_k <= 0:
             return []
         filter_expr = self._build_filter(
@@ -354,11 +454,16 @@ class MilvusVectorStore(BaseVectorStore):
             expr=expr,
             include_inactive=include_inactive,
         )
+        search_params: dict[str, object] = {"metric_type": metric_type}
+        if metric_type == "COSINE":
+            # HNSW 的 ef 只在查询时生效，不需要重建索引。数据量大时应按
+            # 延迟预算调低；当前 2592 条切片，ef=512 基本等价于精确检索。
+            search_params["params"] = {"ef": self._search_ef}
         search_kwargs: dict[str, object] = {
             "collection_name": self._collection,
-            "data": [list(vector)],
-            "anns_field": FIELD_DENSE_VECTOR,
-            "search_params": {"metric_type": "COSINE"},
+            "data": data,
+            "anns_field": anns_field,
+            "search_params": search_params,
             "limit": top_k,
             "output_fields": _OUTPUT_FIELDS,
         }
@@ -368,7 +473,7 @@ class MilvusVectorStore(BaseVectorStore):
         try:
             results = self._client.search(**search_kwargs)
         except Exception as error:
-            raise StorageError(f"稠密检索失败：{error}") from error
+            raise StorageError(f"{anns_field} 检索失败：{error}") from error
 
         hits = results[0] if results else []
         retrieved: list[RetrievedChunk] = []
@@ -381,7 +486,7 @@ class MilvusVectorStore(BaseVectorStore):
                     chunk_id=str(entity[FIELD_CHUNK_ID]),
                     text=str(entity.get(FIELD_TEXT, "")),
                     score=float(hit.get("distance", 0.0)),
-                    source=RecallSource.DENSE,
+                    source=source,
                     metadata=self._row_to_metadata(entity),
                     rank=rank,
                 )

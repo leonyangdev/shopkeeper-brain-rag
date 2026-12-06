@@ -2,7 +2,8 @@
 
 写路径负责把 `data/raw/` 里的 PDF 变成 Milvus 中可检索的切片。阶段 1 完整落地了
 这条链路；v2.1 把默认解析切到 MinerU、切片切到 `best_practice`，并在解析与
-切片之间增加图片增强。阶段 3~5 需要的稀疏向量、实体、父子块字段仍然保留。
+切片之间增加图片增强。阶段 3 起索引同时写入 `sparse_vector`；实体与父子块
+字段仍为阶段 5 预留。
 
 ![摄取流水线五阶段：文档、解析、切分、向量化、向量数据库](./images/indexing-pipeline.jpg)
 
@@ -649,7 +650,7 @@ chunks = [
 ```python
 embedding = self._embedder.embed_documents(
     [chunk.text for chunk in chunks],
-    with_sparse=False,
+    with_sparse=True,
 )
 ```
 
@@ -659,12 +660,12 @@ embedding = self._embedder.embed_documents(
 - 设备：`auto` 解析为 CUDA / MPS / CPU；非 CPU 用 fp16
 - 批大小：8
 - 最大长度：1024 token
-- 输出：1024 维稠密向量
-- 稀疏输出：接口已支持，阶段 1 显式关闭
+- 输出：1024 维稠密向量 + 稀疏 lexical weight
+- 稀疏输出：阶段 1/2 显式关闭，阶段 3 起默认写入 `sparse_vector`
 
 为什么不用 sentence-transformers：它只能拿到稠密向量，拿不到 BGE-M3 的稀疏
-权重。用 `FlagEmbedding.BGEM3FlagModel` 一次前向即可同时输出稠密与稀疏，
-阶段 3 打开 `with_sparse=True` 不需要换模型。
+权重。用 `FlagEmbedding.BGEM3FlagModel` 一次前向即可同时输出稠密与稀疏；
+阶段 3 只是打开 `with_sparse=True`，不需要换模型，也不需要重新解析或切片。
 
 模型加载时按 `FlagEmbedding` 的签名自适应 `device` / `devices` 参数，避免
 锁死版本；传入本地 snapshot 目录而不是仓库 ID，避免初始化时联网。
@@ -822,10 +823,12 @@ data/intermediates/83b318be-c28_Aolynk_CB304n_Cable网桥_用户手册/
   `txt` 模式，但仍属于 MinerU。
 - 图片不单独成 chunk，只把标题/描述写回正文切片；纯图片证据的召回依赖视觉
   描述质量。
-- v2.1 的 `exact_code` Recall@5 从 45.83% 退到 33.33%，需要阶段 3 的稀疏召回
-  继续优化。
+- v2.1 报告的 `exact_code` 33.33% 受 MPS 查询嵌入与默认 ef 影响；阶段 3 用
+  同一索引、CPU + ef=512 重跑稠密基线为 62.50%。旧数字不能直接当作技术基线。
 - 增量更新还没接：当前是全量扫描 + 按 doc_id 先删后写。
-- 稀疏向量、实体、父子块字段已建好，但 v2.1 仍不写入有效值。
+- `sparse_vector` 自阶段 3 起写入；`entity_ids`、`parent_chunk_id` 等字段仍为
+  阶段 5 预留。旧索引可用 `scripts/backfill_sparse_vectors.py` 只回填稀疏向量，
+  不重新解析、不重新切片。
 
 ## 13. 源码索引
 
