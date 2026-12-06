@@ -22,6 +22,8 @@ features:
     details: 知识图谱的接口、字段与配置从阶段 1 就位，阶段 5 接入 Neo4j 时业务代码零修改。
   - title: 引用可校验
     details: 引用是结构化对象而非正文里的 [1]，程序可断言每个编号都能映射到真实切片。
+  - title: 图片也可检索
+    details: MinerU 抽图 + Qwen2.5-VL 标题/描述 + MinIO，图片 URL 回写 Markdown，随正文切片进入检索。
 ---
 
 ## 当前进度
@@ -54,8 +56,31 @@ features:
 验收结果：索引失败 0、索引 doc_id 与评测集 38/38 对齐、型号过滤分别命中
 G540 / S520 Gen2 / S540、软删除过滤生效、重建幂等、`ruff check` 零告警。
 
-下一步：阶段 2 · Retrieval Pipeline，先用稠密单路召回建立基线，再按单一变量
-加入稀疏召回、RRF 与精排，用 `Recall@k` / `MRR` / `HitRate` 观测每一步增益。
+**阶段 2 · 最小问答闭环与检索基线 —— 已完成。**
 
-- 阅读阶段 1 的实现细节与取舍：[阶段 1 · Indexing Pipeline](/phases/phase-1)
-- 想看数据流与 schema：[Indexing Pipeline 架构](/architecture/indexing)
+| 交付物 | 内容 |
+|---|---|
+| 问答链路 | 稠密召回 + litellm 生成 + 引用映射 + 固定标记拒答 |
+| 检索基线 | 80 题评测集，67 题计分；Recall@5 0.4279、MRR 0.3366、HitRate@5 0.5075 |
+| 生成基线 | dev 20 题中 15 题正确（12 条作答 + 3 条正确拒答） |
+| 评测资产 | 黄金 chunk 标注、按维度指标、完整开关快照与 `config_fingerprint` |
+
+**阶段 2.1 · MinerU 解析、最佳实践切片与图片增强 —— 已完成。**
+
+| 交付物 | 内容 |
+|---|---|
+| 解析 | 38/38 份 PDF 全部走 MinerU，0 failed；L420x 用 `standard + txt` |
+| 切片 | `best_practice` 300 / 30，38 份文档共 2592 chunks |
+| 图片 | Qwen2.5-VL 标题/描述 + MinIO；图片不单独成 chunk，随正文切片 |
+| 同题集评测 | 同一批 67 题、88 个黄金 chunk；Recall@5 **0.5075**、MRR **0.3871**、HitRate@5 **0.5821** |
+| 覆盖修复 | q018 恢复、q068 新增覆盖；`exact_code` 退化已记录 |
+
+相对 v2.0，同一批 67 题的 Recall@5 提升 **+7.96 pp（+18.6%）**，MRR 提升
+**15.0%**，HitRate@5 提升 **+7.46 pp**。`table_figure` 提升最明显，
+`exact_code` 是唯一退化维度。
+
+下一步：阶段 3 · 稀疏召回 + RRF 融合 + BGE 精排的单一变量消融。
+
+- 阅读阶段 1：[阶段 1 · Indexing Pipeline](/phases/phase-1)
+- 阅读阶段 2：[阶段 2 · 问答闭环与基线](/phases/phase-2)
+- 阅读阶段 2.1：[阶段 2.1 · MinerU 与切片升级](/phases/phase-2.1)

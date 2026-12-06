@@ -5,7 +5,7 @@
 ```
 接入层  api/            FastAPI 路由、Schema、依赖注入
 编排层  pipeline/       IndexingPipeline · RAGPipeline
-能力层  parsing · chunking · embedding · storage · retrieval
+能力层  parsing · chunking · image_processing · embedding · storage · retrieval
         rerank · query · generation · knowledge_graph
 领域层  core/           Document · Chunk · RetrievedChunk · Answer
 基础层  config/ · utils/
@@ -19,17 +19,23 @@
 > `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与
 > `pipeline/indexing.py`；阶段 2 落地 `retrieval/`（稠密）、`generation/`、
 > `knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`。
-> 融合、精排、查询理解随阶段 3~6 补齐。
-> 索引链路细节见 [Indexing Pipeline](/architecture/indexing)。
+> 阶段 2.1 把解析切到 MinerU、切片切到 `best_practice`，并新增
+> `image_processing/` 与图片增强；融合、精排、查询理解随阶段 3~6 补齐。
+> 索引链路细节见 [Indexing Pipeline](/architecture/indexing)，v2.1 的取舍见
+> [阶段 2.1](/phases/phase-2.1)。
 
 ## 两条流水线
 
 ### Indexing Pipeline（写路径）
 
 ```
-PDF → 解析 → 切片 → 向量化（稠密 + 稀疏） → 入库
+PDF → 解析 → 图片增强 → 切片 → 向量化（稠密 + 稀疏） → 入库
                                   └→ 实体抽取 → 图谱（阶段 5）
 ```
+
+v2.1 的默认解析是 MinerU，默认切片是 `best_practice`。图片由 MinerU 抽出后，
+Qwen2.5-VL 生成标题与描述，上传 MinIO，再把 URL 与描述写回 Markdown；图片
+不单独成 chunk，而是随正文切片进入索引，前端按 URL 展示原图。
 
 ### Retrieval & Generation Pipeline（读路径）
 

@@ -6,15 +6,17 @@
 > `utils/`、`parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）以及
 > `pipeline/indexing.py`；阶段 2 已完成 `retrieval/dense.py`、
 > `retrieval/registry.py`、`generation/`、`pipeline/rag.py` 与
-> `evaluation/`。精排、API 随阶段 3~4 补齐，顺序不变。
+> `evaluation/`。阶段 2.1 新增 MinerU 解析、`best_practice` 切片、
+> `image_processing/` 与图片增强；精排、API 随阶段 3~4 补齐，顺序不变。
 
 | 顺序 | 模块 | 先看哪个文件 | 要回答的问题 |
 |---|---|---|---|
 | 1 | `core/` | `enums.py` → `document.py` → `chunk.py` | 系统里有哪些实体？为什么字段这样设计？ |
 | 2 | `config/` | `settings.py` | 哪些值可配置？消融开关怎么导出？ |
 | 3 | `utils/` | `hashing.py` | 文档 ID 怎么生成？为什么哈希要分两种？ |
-| 4 | `parsing/` | `base.py` → `text_layer_detector.py` → `pymupdf_parser.py` → `rapidocr_parser.py` | PDF 怎么变成结构化文本？扫描件凭什么走 OCR？ |
-| 5 | `chunking/` | `recursive.py` | 为什么切 500 字、重叠 80？短节为什么要合并？ |
+| 4 | `parsing/` | `base.py` → `mineru_parser.py` → `pymupdf_parser.py` → `rapidocr_parser.py` → `auto_parser.py` | PDF 怎么变成结构化文本？MinerU 的 zip/middle_json 怎么用？ |
+| 5 | `chunking/` | `base.py` → `recursive.py` → `best_practice.py` → `factory.py` | 两套切分策略差在哪？为什么 v2.1 用 300/30？ |
+| 5.1 | `image_processing/` | `base.py` → `qwen_vl_describer.py` → `pipeline/image_enrichment.py` | 图片怎么变成可检索文本？为什么图片不单独成 chunk？ |
 | 6 | `embedding/` | `bge_m3_embedder.py` | 一个模型怎么同时出两路向量？为什么要传本地快照路径？ |
 | 7 | `storage/` | `milvus_store.py` | schema 为什么一次建齐？软删除与租户过滤为什么在存储层兜底？ |
 | 8 | `pipeline/` | `indexing.py` | 文档 ID 怎么决定合并？为什么先删后写？ |
@@ -32,6 +34,8 @@
 
 - 改 `constants.py` 的 `DEFAULT_RRF_K` 为 1 和 60，对比融合结果的排序差异
 - 把 `chunk_overlap` 从 80 改成 0，看跨段落问题是否开始答错
+- 把 `_REPEATED_HEADER_THRESHOLD` 从 3 改成 1，看 q018 的证据是否又被丢掉
+- 关掉图片增强（`IMAGE_VISION_ENABLED=false`），看 q068 是否重新变成覆盖缺口
 - 关掉 `ENABLE_SPARSE_RECALL`，看故障码类问题的命中率下降多少
 
 ## 学习型项目的读法

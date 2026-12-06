@@ -12,16 +12,27 @@
 
 ## 本地模型
 
-两个模型必须提前下载到本地，且不依赖联网：
+以下模型必须提前下载到本地，且不依赖联网：
 
 | 模型 | 用途 | 关键文件 |
 |---|---|---|
 | `BAAI/bge-m3` | 稠密 + 稀疏向量 | `pytorch_model.bin`、`sparse_linear.pt` |
 | `BAAI/bge-reranker-v2-m3` | 精排 | `model.safetensors` |
+| Qwen2.5-VL-7B-Instruct-4bit | v2.1 图片标题/描述 | `data/models/Qwen2.5-VL-7B-Instruct-4bit` |
+| MinerU standard 档 | v2.1 PDF 解析 | `~/.mineru/models`（`mineru-kit` 管理） |
 
 用 `scripts/check_models.py` 校验完整性。缺少 `sparse_linear.pt` 时，
 稀疏向量无法生成，索引会因为缺少一路召回而效果骤降，但不会报错 ——
 这正是需要脚本校验的原因。
+
+### v2.1 额外依赖
+
+- **MinerU 4.3**：用 `uv tool install mineru` 隔离安装，项目只通过
+  `mineru-kit` CLI 调用，不写进 `pyproject.toml`。
+- **MinIO**：复用 `docker-compose.infra.yml` 里的 MinIO，图片桶为
+  `shopkeeper-images`，匿名只读；控制台 <http://localhost:9001>。
+- **磁盘**：MinerU 模型约 1~2 GB，Qwen2.5-VL 4bit 约 5.3 GB，图片目录
+  `data/images/` 随语料增长。
 
 ## 语料
 

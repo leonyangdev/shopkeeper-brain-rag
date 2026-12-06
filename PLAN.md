@@ -1053,7 +1053,8 @@ Agentic RAG 会多轮调用 LLM。**只报准确率不报代价是不诚实的**
 
 | 阶段 | 预期变化 | 风险 |
 |---|---|---|
-| 2 → 3 | `exact_code` 大幅提升（稀疏召回生效）；`single_hop` 小幅提升 | 精排引入延迟 |
+| 2 → 2.1 | 整体 Recall@5 +7.96 pp、MRR +0.0505；`table_figure` +28.57 pp、`single_hop` +12.5 pp | **`exact_code` -12.5 pp**；解析器与切片器同时变，不能单项归因 |
+| 2.1 → 3 | `exact_code` 大幅提升（稀疏召回生效）；`single_hop` 小幅提升 | 精排引入延迟 |
 | 3 → 5 | `multi_hop` 提升明显 | 图谱抽取质量差会污染召回 |
 | 5 → 6 | `multi_hop` 继续提升；`out_of_scope` 拒答率提升 | **`single_hop` 可能持平或略降，延迟明显上升** |
 | 整体 | 总分上升，但不是每个维度都上升 | 必须分层看 |
@@ -1190,6 +1191,38 @@ Agentic RAG 会多轮调用 LLM。**只报准确率不报代价是不诚实的**
 - [ ] 单次问答端到端耗时 < 10s（不含首次模型加载）
 - [ ] `RAGState.graph_context` 字段存在且默认为空
 - [ ] 集成测试：mock LLM，验证引用编号与 chunk 映射一致
+
+---
+
+### 阶段 2.1 · v2.1 解析、切片与图片增强（已完成）
+
+**目标**：在不改变题集的前提下，用 MinerU + `best_practice` + 图片增强重建索引，量化相对 v2.0 的同题集变化。
+
+**任务**
+1. **MinerU 4.3 全量解析**：38/38 份 PDF 走 MinerU，不回退 PyMuPDF / RapidOCR；L420x 超时用 MinerU `txt` 模式重试。
+2. **header 过滤修复**：MinerU 会把正文误判为 `header`，改为只丢弃跨页重复页眉，恢复 q018 证据。
+3. **可插拔切片策略**：新增 `chunking/best_practice.py`、注册表与工厂，v2.1 使用 300 / 30。
+4. **图片增强**：MinerU 抽图 → Qwen2.5-VL 标题/描述 → MinIO 上传 → URL 与描述回写 Markdown；图片不单独成 chunk。
+5. **同题集评测**：`eval_retrieval.py --ids-file`，固定 v2.0 实际计分的 67 题，避免题集差异。
+6. **重新标注**：按新索引重映射黄金 chunk，q018/q068 恢复；q042 的部分证据缺口单独记录。
+
+**交付物**
+- v2.1 索引：38 份文档 / 2592 chunks / 38/38 MinerU / 0 failed
+- `data/eval/reports/v2.1_vs_v2.0_comparison.md`
+- `data/eval/reports/v2.1_common67.json`
+- `data/eval/reports/v2.1_mineru_bestpractice.json`
+- `data/eval/annotation/v2_scored_ids.txt`
+- 图片增强链路与 MinIO 公开只读 URL
+
+**验收标准**
+- [x] 38/38 份文档全部 MinerU，0 failed、0 skipped
+- [x] 共同 67 题、88 个黄金 chunk，题号与 v2.0 完全一致
+- [x] Recall@5 42.79% → 50.75%（+7.96 pp），MRR@10 0.3366 → 0.3871（+15.0%），HitRate@5 50.75% → 58.21%
+- [x] q018、q068 恢复；q042 部分证据缺口已记录
+- [x] `exact_code` 退化（45.83% → 33.33%）已记录，留待阶段 3 稀疏召回优化
+- [x] `ruff` 零告警，141 项测试通过
+
+**文档**：[阶段 2.1 · MinerU 与切片升级](docs/phases/phase-2.1.md)
 
 ---
 
@@ -1683,6 +1716,7 @@ docs/
 | 0 | 工程骨架与基础设施 | 工程 + 基础设施 + 领域模型 + Graph 空对象 + `AblationConfig` + `.vscode` | Milvus 可连、模型可加载、预留字段齐 | 空壳可运行 |
 | 1 | **Indexing Pipeline** | 解析（含 OCR）/切片/向量化/入库 | 45 份全入库、8 份扫描件成功、去重正确 | 数据进库 |
 | 2 | **最小问答闭环 + 基线** | 单路召回 + 生成 + 引用 + 拒答 + **检索指标** | 20 题中 15 题正确、**基线指标落盘** | **能问能答 + 可量化** |
+| 2.1 | **MinerU + 切片 + 图片增强** | MinerU 全量解析、`best_practice` 切片、图片描述与 MinIO | **同题集 Recall@5 +7.96 pp**、38/38 MinerU | 索引质量 |
 | 3 | 检索增强 | 双路 + RRF + 精排 + 改写 + 假设性文档 | **消融矩阵 A~F 全部跑通** | 检索质量 |
 | 4 | 服务化与前端 | FastAPI + Swagger + Next.js + AI SDK | 全流程 Web 可用、协议适配正确 | **可演示** |
 | 5 | **Graph RAG** | Neo4j + 三路召回 | **旧代码零修改**、`multi_hop` 提升 | 多跳问答 |
@@ -1692,6 +1726,7 @@ docs/
 
 **关键节点**：
 - 阶段 2 结束 —— 项目「活了」，且**有了第一个可对比的数字**
+- 阶段 2.1 结束 —— 用 MinerU + 切片升级把同题集 Recall@5 从 42.79% 提到 50.75%，并补齐图片证据
 - 阶段 3 结束 —— 第一次用数据证明「改进有效」
 - 阶段 4 结束 —— 有完整可演示的 Web 应用
 - 阶段 5 结束 —— 验证架构预留设计的正确性

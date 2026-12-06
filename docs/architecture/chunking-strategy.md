@@ -9,7 +9,8 @@ v2.1 在不改动默认行为的前提下，新增两件事：
    `recursive` 策略保持原样。
 
 > 默认配置仍是 `PARSER_STRATEGY=auto` + `CHUNK_STRATEGY=recursive`，v2.0 的解析与
-> 切分行为完全不变。
+> 切分行为完全不变。v2.1 的实际 `.env` 已切到 `mineru` + `best_practice`；
+> 保留默认值是为了让未安装 MinerU 的环境仍能启动。
 
 ## 1. 为什么不是直接在原有切分器里加分支
 

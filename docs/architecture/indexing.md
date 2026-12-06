@@ -1,12 +1,14 @@
 # Indexing Pipeline：从 PDF 到 Milvus 的完整摄取链路
 
 写路径负责把 `data/raw/` 里的 PDF 变成 Milvus 中可检索的切片。阶段 1 完整落地了
-这条链路，并保留了阶段 3~5 需要的稀疏向量、实体、父子块字段。
+这条链路；v2.1 把默认解析切到 MinerU、切片切到 `best_practice`，并在解析与
+切片之间增加图片增强。阶段 3~5 需要的稀疏向量、实体、父子块字段仍然保留。
 
 ![摄取流水线五阶段：文档、解析、切分、向量化、向量数据库](./images/indexing-pipeline.jpg)
 
-> 图中 Stage 5 的 Vector DB 即 Milvus。解析阶段有两条路径：文字层 PDF 走
-> PyMuPDF，扫描件走 RapidOCR（或可选的 MinerU）。
+> 图中 Stage 5 的 Vector DB 即 Milvus。v2.1 默认所有 PDF 走 MinerU；
+> `PARSER_STRATEGY=auto` 仍保留 PyMuPDF / RapidOCR 路由，用于对比与回退。
+> 图片在解析后、切片前由 Qwen2.5-VL 生成标题/描述并上传 MinIO。
 
 ## 1. 全景：一条流水线，六类能力模块
 
@@ -15,7 +17,8 @@
 | 阶段 | 模块 | 具体实现 | 输入 → 输出 |
 |---|---|---|---|
 | 发现与分组 | 文字层探测、doc_id 去重 | `TextLayerDetector`、`evaluation_source_doc_id` | 目录 → 文档组 |
-| 解析 | 解析策略 + 三种解析器 | `AutoDocumentParser`、`PymupdfParser`、`RapidOcrParser`、`MineruParser` | PDF → `ParsedDocument` |
+| 解析 | 解析策略 + 四种解析器 | `AutoDocumentParser`、`PymupdfParser`、`RapidOcrParser`、`MineruParser` | PDF → `ParsedDocument` |
+| 图片增强 | 视觉描述 + 对象存储 | `ImageEnricher`、`QwenVlDescriber`、`MinioObjectStore` | `ParsedDocument` → 回写图片 URL 的 `ParsedDocument` |
 | 元数据 | 文件名推断 + 多型号合并 | `extract_file_metadata`、`merge_file_metadata` | 文件名 → `DocumentMetadata` |
 | 切片 | 策略可插拔（见[切片策略](./chunking-strategy.md)） | `RecursiveChunker`、`BestPracticeChunker` | `ParsedDocument` → `list[Chunk]` |
 | 实体抽取 | 阶段 5 预留，当前空实现 | `NullEntityExtractor` | `list[Chunk]` → 同长度 `entity_ids` |
@@ -179,6 +182,7 @@ indexing.py: index_path()
 | `auto`（默认） | 有文字层走 PyMuPDF，否则走 OCR |
 | `text_layer` | 强制 PyMuPDF |
 | `ocr` | 强制 OCR |
+| `mineru` | 强制 MinerU；命令缺失直接报错，不回退旧 OCR |
 
 `auto` 还有一个兜底：探测器说有文字层，但 PyMuPDF 实际抽出 0 字符（字体未
 嵌入、加密、文字层损坏），会打 warning 并改用 OCR 重试一次。不兜底就会静默
@@ -287,32 +291,56 @@ OCR 路径拿不到字号，只保留编号规则。两条路径共用同一套�
 左栏再读右栏。当前语料以单栏手册为主，接受这一取舍；若后续大量出现双栏
 文档，应换带版面分析的引擎。
 
-### 4.7 可选高精度：`MineruParser`
+### 4.7 MinerU 解析：`MineruParser`
 
-MinerU 通过子进程调用 CLI：
+v2.1 默认所有 PDF 走 MinerU。它通过子进程调用无状态批处理入口：
 
 ```bash
-mineru -p input.pdf -o output_dir -m auto
+mineru-kit parse input.pdf -o output_dir -p all -f zip --tier standard --ocr-mode auto
 ```
 
-选择 CLI 而不是 Python API，是因为 MinerU 内部 API 在 2.x → 4.x 反复变动，
-CLI 参数反而是最稳定的契约；子进程还能隔离依赖冲突。
+关键点：
 
-页码恢复：MinerU 主产物 Markdown 不保留页边界，但它同时输出
-`*_content_list.json`，每个条目带 `page_idx`。按 `page_idx` 分组即可恢复页
-边界。若该文件缺失（版本差异），退化为「整篇一页」并打 warning —— 所有
-chunk 的 `page_no=1`，这是可见的降级，不是静默错误。
+- **`-p all` 必须显式写**：`mineru` 文档库入口默认只解析前 10 页，长手册会被
+  静默截断。
+- **`-f zip`**：zip 里同时有 `markdown.md`、`middle_json.json` 与 `images/`。
+  `middle_json` 的 `page_idx` 用来恢复页边界，`images/` 用来做图片增强。
+- **header 过滤**：MinerU 会把部分正文标成 `header`，不能整类丢弃。现在只丢弃
+  同一文本出现 3 次以上的跨页页眉；q018 的「注释」段落就是靠这条规则恢复的。
+- **超时重试**：`auto` 模式在个别数字版 PDF（L420x）上会挂起，超时后改用
+  MinerU 的 `txt` 模式重试一次；仍然不回退 PyMuPDF / RapidOCR。
+- **缓存**：引擎名 `mineru4_zip_v2`，解析逻辑变化时旧缓存自动失效。
 
-工厂行为：配置 `OCR_ENGINE=mineru` 但本机没有 `mineru` 命令时，打 warning
-并回退 RapidOCR；解析产物记录实际使用的引擎。
+图片会在解析后复制到 `data/images/{file_hash}/`，由 `ImageEnricher` 生成标题/
+描述、上传 MinIO，并把 URL 回写到 Markdown。
 
-### 4.8 缓存：`ParsedCache`
+### 4.8 图片增强：`ImageEnricher`
+
+```text
+MinerU images/
+  → 小图跳过（宽或高 < 80）
+  → Qwen2.5-VL 生成 {title, description}
+  → 压缩 JPEG（最大宽 1600，质量 88）
+  → MinIO: shopkeeper-images/{doc_id}/{image_id}.jpg
+  → Markdown: ![title](url) + 图片说明
+  → 随正文切片（图片不单独成 chunk）
+```
+
+设计取舍：
+
+- 图片不进入向量库、不单独检索，避免把「图片语义」和「正文语义」拆成两套
+  召回；标题/描述进入正文切片，检索命中正文时前端按 URL 展示原图。
+- 描述失败仍上传通用标题，上传失败保留原始引用，不阻断整篇文档入库。
+- 描述 sidecar（`*.desc.json`，含 `source_hash`）避免重复索引时重复跑视觉模型。
+- 图片替换后按替换位置修正 `page_offsets`，否则后续 chunk 页码会整体错位。
+
+### 4.9 缓存：`ParsedCache`
 
 缓存键是 `file_hash + engine + dpi`：
 
 ```text
 data/parsed/<file_hash>.rapidocr.dpi200.json
-data/parsed/<file_hash>.mineru.dpi0.json
+data/parsed/<file_hash>.mineru4_zip_v2.dpi0.json
 ```
 
 为什么不是文件名：文件被替换但同名时，文件名做键会返回过期结果；字节哈希
@@ -370,6 +398,10 @@ JSON 里保存 `cache_version`、逐页文本、Markdown、`page_offsets`、解�
 > 解析前计算，所有扫描件的 `content_hash` 都相同，增量检测完全失效。
 
 ## 6. 切片模块：`RecursiveChunker` 深挖
+
+> v2.1 默认使用 `best_practice` 300/30；本节保留 `recursive` 的完整拆解，
+> 用于理解两套策略的差异。`best_practice` 的标题切分、超长递归与短块合并见
+> [切片策略 v2.1](./chunking-strategy.md)。
 
 ### 6.1 契约与类
 
@@ -761,6 +793,8 @@ data/intermediates/83b318be-c28_Aolynk_CB304n_Cable网桥_用户手册/
 | 合并后文档 | 38 |
 | 扫描件 OCR | 8 份，全部识别出文本 |
 | 切片数 | 1497（42.3 万字符，平均约 280 字/块） |
+| v2.1 切片数 | 2592（MinerU + `best_practice` 300/30） |
+| v2.1 解析 | 38/38 份 MinerU，0 failed；L420x 用 `standard + txt` |
 | schema 字段 | 30，预留字段齐全 |
 | 型号过滤 | G540 / S520 Gen2 / S540 分别命中 |
 | 软删除 | 默认检索不可见，恢复后重新可见 |
@@ -784,11 +818,14 @@ data/intermediates/83b318be-c28_Aolynk_CB304n_Cable网桥_用户手册/
 
 ### 12.2 已知限制
 
-- MinerU 适配器未在本机实测，默认走 RapidOCR
-- 表格暂按文本保留，结构化行列信息留到阶段 2 `table_figure` 评测
-- RapidOCR 对双栏排版按水平带拼接，当前单栏语料不受影响
-- 增量更新还没接：当前是全量扫描 + 按 doc_id 先删后写
-- 稀疏向量、实体、父子块字段已建好，但阶段 1 不写入有效值
+- MinerU 适配器已在本机全量实测（38/38）；L420x 的 `auto` 模式会挂起，使用
+  `txt` 模式，但仍属于 MinerU。
+- 图片不单独成 chunk，只把标题/描述写回正文切片；纯图片证据的召回依赖视觉
+  描述质量。
+- v2.1 的 `exact_code` Recall@5 从 45.83% 退到 33.33%，需要阶段 3 的稀疏召回
+  继续优化。
+- 增量更新还没接：当前是全量扫描 + 按 doc_id 先删后写。
+- 稀疏向量、实体、父子块字段已建好，但 v2.1 仍不写入有效值。
 
 ## 13. 源码索引
 
@@ -800,12 +837,15 @@ data/intermediates/83b318be-c28_Aolynk_CB304n_Cable网桥_用户手册/
 | PyMuPDF | [`parsing/pymupdf_parser.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/parsing/pymupdf_parser.py) |
 | RapidOCR | [`parsing/rapidocr_parser.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/parsing/rapidocr_parser.py) |
 | MinerU | [`parsing/mineru_parser.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/parsing/mineru_parser.py) |
+| 图片描述 | [`image_processing/qwen_vl_describer.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/image_processing/qwen_vl_describer.py) |
+| 图片增强编排 | [`pipeline/image_enrichment.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/pipeline/image_enrichment.py) |
 | 标题识别 | [`parsing/heading_detector.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/parsing/heading_detector.py) |
 | Markdown 组装 | [`parsing/markdown_builder.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/parsing/markdown_builder.py) |
 | 缓存 | [`parsing/parsed_cache.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/parsing/parsed_cache.py) |
 | 元数据 | [`parsing/metadata_extractor.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/parsing/metadata_extractor.py) |
 | 切片契约 | [`chunking/base.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/chunking/base.py) |
 | 递归切片 | [`chunking/recursive.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/chunking/recursive.py) |
+| 最佳实践切片 | [`chunking/best_practice.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/chunking/best_practice.py) |
 | 向量化 | [`embedding/bge_m3_embedder.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/embedding/bge_m3_embedder.py) |
 | 存储 | [`storage/milvus_store.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/src/shopkeeper_brain/storage/milvus_store.py) |
 | 组合根 | [`scripts/ingest.py`](https://github.com/leonyangdev/shopkeeper-brain-rag/blob/main/scripts/ingest.py) |

@@ -52,6 +52,11 @@ uv run python scripts/check_models.py
 uv run python scripts/ingest.py data/raw --recreate
 ```
 
+v2.1 的 `.env` 使用 `PARSER_STRATEGY=mineru`、`CHUNK_STRATEGY=best_practice`
+与 `IMAGE_VISION_ENABLED=true`：38 份文档全部走 MinerU，图片由 Qwen2.5-VL
+生成标题/描述并上传 MinIO。首次运行需要本机已安装 `mineru-kit` 并下载
+`standard` 档模型；L420x 会自动使用 MinerU 的 `txt` 模式，不会回退旧 OCR。
+
 阶段 1 之后必做这一步：Milvus 里没有数据，检索与问答都无从谈起。
 
 | 命令 | 用途 |
@@ -62,7 +67,8 @@ uv run python scripts/ingest.py data/raw --recreate
 | `--no-ocr` | 跳过扫描件，只重建文字层部分 |
 | `--limit 5` | 只处理前 5 个文件，冒烟测试用 |
 
-首次全量索引约需数分钟：8 份扫描件要做 OCR，1497 个切片要做向量化。
+首次全量索引耗时较长：38 份文档全部走 MinerU，约 2592 个切片要做向量化，
+图片还要过本地视觉模型并上传 MinIO。
 OCR 结果会缓存到 `data/parsed/`，之后重建索引不会重新识别扫描件。
 
 确认入库结果：
@@ -196,7 +202,8 @@ uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对
 uv run python scripts/inspect_schema.py    # 阶段 1 索引结果与 schema 检查
 ```
 
-全绿说明本地环境与阶段 1 的验收结果一致，可以进入阶段 2。
+全绿说明本地环境与阶段 1 的验收结果一致；v2.1 的解析/切片验收见
+[阶段 2.1](/phases/phase-2.1)。
 
 ## 下一步
 
