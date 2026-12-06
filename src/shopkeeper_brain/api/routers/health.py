@@ -1,0 +1,112 @@
+"""健康检查路由。
+
+职责：报告服务自身与关键依赖的可用性，不触发模型加载。
+
+在分层中的位置：api/ 路由层。
+
+设计要点：
+- **健康检查必须轻量**：它会被监控高频调用。这里只做一次 Milvus 计数
+  查询与本地缓存目录检测，不加载 BGE-M3，也不调用 LLM。
+- **`degraded` 而不是直接 5xx**：Milvus 暂时不可用时，服务本身还活着，
+  Swagger 与错误结构仍然可用。返回 200 + degraded 让运维能区分
+  「进程挂了」与「依赖挂了」。
+"""
+
+from fastapi import APIRouter, Depends
+
+from shopkeeper_brain.api.deps import ApiContainer, get_container
+from shopkeeper_brain.api.schemas import HealthComponent, HealthData
+from shopkeeper_brain.utils.logging import get_logger, get_trace_id
+from shopkeeper_brain.utils.model_cache import find_local_snapshot
+
+logger = get_logger(__name__)
+
+router = APIRouter(tags=["健康检查"])
+
+
+@router.get(
+    "/health",
+    response_model=HealthData,
+    summary="健康检查",
+    description=(
+        "返回服务与依赖组件的状态。`status=ok` 表示全部关键依赖可用；"
+        "`degraded` 表示服务进程正常但至少一个依赖不可用（详情见 components）。"
+        "本接口不加载本地模型，可被监控高频调用。"
+    ),
+)
+def health(container: ApiContainer = Depends(get_container)) -> HealthData:
+    """检查服务状态。"""
+    settings = container.settings
+    components: dict[str, HealthComponent] = {}
+
+    try:
+        chunk_count = container.vector_store.count_chunks()
+        components["milvus"] = HealthComponent(
+            status="ok",
+            detail=f"{chunk_count} 个切片",
+        )
+    except Exception as error:
+        components["milvus"] = HealthComponent(
+            status="error",
+            detail=f"连接或查询失败：{error}",
+        )
+
+    embedding_snapshot = find_local_snapshot(
+        settings.embedding_model,
+        settings.hf_home,
+    )
+    components["embedding_model"] = HealthComponent(
+        status="ok" if embedding_snapshot else "missing",
+        detail=(
+            f"本地缓存可用：{settings.embedding_model}"
+            if embedding_snapshot
+            else f"未在 {settings.hf_home} 找到 {settings.embedding_model}"
+        ),
+    )
+
+    reranker_snapshot = find_local_snapshot(
+        settings.reranker_model,
+        settings.hf_home,
+    )
+    components["reranker_model"] = HealthComponent(
+        status="ok" if reranker_snapshot else "missing",
+        detail=(
+            f"本地缓存可用：{settings.reranker_model}"
+            if reranker_snapshot
+            else f"未在 {settings.hf_home} 找到 {settings.reranker_model}"
+        ),
+    )
+
+    components["llm"] = HealthComponent(
+        status="ok" if settings.llm_api_key else "missing",
+        detail=(
+            f"{settings.llm_provider}/{settings.llm_model}"
+            if settings.llm_api_key
+            else "未配置 LLM_API_KEY，问答将无法生成答案"
+        ),
+    )
+
+    components["neo4j"] = HealthComponent(
+        status="disabled" if not settings.neo4j_enabled else "pending",
+        detail=(
+            "阶段 5 启用"
+            if not settings.neo4j_enabled
+            else "已配置但实现尚未接入（阶段 5）"
+        ),
+    )
+
+    overall = "ok"
+    if any(
+        component.status in ("error", "missing")
+        for name, component in components.items()
+        if name != "reranker_model" or settings.enable_rerank
+    ):
+        overall = "degraded"
+
+    return HealthData(
+        status=overall,
+        components=components,
+        ablation=settings.to_ablation_config().as_dict(),
+        config_fingerprint=settings.to_ablation_config().fingerprint(),
+        trace_id=get_trace_id(),
+    )

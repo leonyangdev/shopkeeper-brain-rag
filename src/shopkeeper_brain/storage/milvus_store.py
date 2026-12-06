@@ -22,6 +22,7 @@
 """
 
 import json
+import os
 from datetime import UTC, datetime
 from enum import Enum
 
@@ -64,7 +65,7 @@ from shopkeeper_brain.core.chunk import ChunkMetadata
 from shopkeeper_brain.core.enums import ChunkLevel, RecallSource, SectionType
 from shopkeeper_brain.core.retrieval import RetrievedChunk
 from shopkeeper_brain.exceptions import StorageError
-from shopkeeper_brain.storage.base import BaseVectorStore, ChunkRecord
+from shopkeeper_brain.storage.base import BaseVectorStore, ChunkRecord, DocumentRecord
 from shopkeeper_brain.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -72,6 +73,10 @@ logger = get_logger(__name__)
 # 单次 upsert 的记录数。Milvus 对单请求体积有上限，过大请求会超时；
 # 256 条 × 1024 维 float 约 1 MB，是稳妥的批量。
 _UPSERT_BATCH_SIZE = 256
+
+# 全量查询切片的单次上限。Milvus 单次 query 的 limit 最大为 16384，
+# 当前语料约 2600 条切片，远低于该值。若未来超过，需要改用分页查询。
+_QUERY_ALL_LIMIT = 16384
 
 # 检索时需要的标量字段（不含向量）。显式列出而不是用 `*`，
 # 避免把 1024 维向量也拉回客户端，浪费带宽与内存。
@@ -131,6 +136,11 @@ class MilvusVectorStore(BaseVectorStore):
         self._collection = collection_name
         self._dimension = dimension
         self._search_ef = search_ef
+        # gRPC 会读取 http_proxy / https_proxy，即使 NO_PROXY 已包含 localhost
+        # 也可能把本机 Milvus 请求转给代理。典型故障是：用户开过代理后代理进程
+        # 退出，Milvus 容器健康但连接报 "illegal connection params or server
+        # unavailable"。这里只对本机回环地址绕过代理，远程 Milvus 仍走用户配置。
+        os.environ.setdefault("no_grpc_proxy", "localhost,127.0.0.1,::1")
         try:
             self._client = MilvusClient(uri=uri)
         except Exception as error:
@@ -367,6 +377,96 @@ class MilvusVectorStore(BaseVectorStore):
         if not rows:
             return 0
         return int(rows[0].get("count(*)", 0))
+
+    def list_documents(self) -> list[DocumentRecord]:
+        """聚合出全部文档摘要。
+
+        一次查询拉取全部切片的标量字段，在 Python 端按 doc_id 分组。
+        之所以不在 Milvus 里做 group by：不同版本的聚合能力与语法不稳定，
+        而当前数据量下客户端聚合的延迟可以忽略，换来的是可读与可测试。
+        """
+        try:
+            rows = self._client.query(
+                collection_name=self._collection,
+                filter=f'{FIELD_CHUNK_ID} != ""',
+                output_fields=[
+                    FIELD_DOC_ID,
+                    FIELD_FILE_NAME,
+                    FIELD_PRODUCT_MODELS,
+                    FIELD_BRAND,
+                    FIELD_PRODUCT_LINE,
+                    FIELD_CATEGORY,
+                    FIELD_DOC_TYPE,
+                    FIELD_IS_ACTIVE,
+                ],
+                limit=_QUERY_ALL_LIMIT,
+            )
+        except Exception as error:
+            raise StorageError(f"聚合文档列表失败：{error}") from error
+
+        grouped: dict[str, dict[str, object]] = {}
+        for row in rows:
+            doc_id = str(row.get(FIELD_DOC_ID, ""))
+            if not doc_id:
+                continue
+            entry = grouped.setdefault(
+                doc_id,
+                {
+                    "file_names": set(),
+                    "product_models": set(),
+                    "brand": "",
+                    "product_line": "",
+                    "category": "",
+                    "doc_type": "",
+                    "chunk_count": 0,
+                    "is_active": False,
+                },
+            )
+            if file_name := str(row.get(FIELD_FILE_NAME, "")):
+                file_names = entry["file_names"]
+                assert isinstance(file_names, set)
+                file_names.add(file_name)
+            models = entry["product_models"]
+            assert isinstance(models, set)
+            models.update(str(value) for value in row.get(FIELD_PRODUCT_MODELS) or ())
+            for field_name, field_key in (
+                (FIELD_BRAND, "brand"),
+                (FIELD_PRODUCT_LINE, "product_line"),
+                (FIELD_CATEGORY, "category"),
+                (FIELD_DOC_TYPE, "doc_type"),
+            ):
+                if not entry[field_key]:
+                    entry[field_key] = str(row.get(field_name, ""))
+            entry["chunk_count"] = int(entry["chunk_count"]) + 1
+            entry["is_active"] = bool(entry["is_active"]) or bool(
+                row.get(FIELD_IS_ACTIVE, True)
+            )
+
+        documents = [
+            DocumentRecord(
+                doc_id=doc_id,
+                file_names=tuple(sorted(entry["file_names"])),
+                product_models=tuple(sorted(entry["product_models"])),
+                brand=str(entry["brand"]),
+                product_line=str(entry["product_line"]),
+                category=str(entry["category"]),
+                doc_type=str(entry["doc_type"]),
+                chunk_count=int(entry["chunk_count"]),
+                is_active=bool(entry["is_active"]),
+            )
+            for doc_id, entry in grouped.items()
+        ]
+        documents.sort(
+            key=lambda document: (
+                document.file_names[0] if document.file_names else "",
+                document.doc_id,
+            )
+        )
+        return documents
+
+    def count_document_chunks(self, doc_id: str) -> int:
+        """统计某文档的切片数。"""
+        return self.count_chunks(f"{FIELD_DOC_ID} == {json.dumps(doc_id)}")
 
     def search_dense(
         self,

@@ -1,0 +1,226 @@
+"""API 请求与响应模型。
+
+职责：定义 Swagger 上可见的契约。所有字段都带中文说明，示例值直接写进
+`Field`，让 `/docs` 不依赖外部文档就能看懂怎么调。
+
+在分层中的位置：api/ 的协议层。只依赖 `core/` 的枚举与值对象，不依赖
+任何能力层实现。
+
+设计要点：
+- **请求模型宽松、响应模型严格**：请求允许多余字段（AI SDK 会附带
+  `id`、`trigger` 等我们不需要的键），响应则逐字段声明，避免把内部
+  结构变化无意暴露给前端。
+- **消融开关用 `None` 表示「不覆盖」**：`false` 与「未传」语义不同。
+  若用默认 False，前端没勾选的开关会意外把服务端配置关掉。
+"""
+
+from typing import Any, Generic, TypeVar
+
+from pydantic import BaseModel, Field
+
+T = TypeVar("T")
+
+
+class ApiResponse(BaseModel, Generic[T]):  # noqa: UP046 - Pydantic v2 对 PEP 695 泛型的支持随版本变化，先用稳定写法
+    """统一成功响应。
+
+    Args:
+        code: 固定为 `OK`，前端据此判断成功。
+        message: 人类可读说明。
+        data: 业务数据。
+        trace_id: 请求追踪 ID，日志与前端共用。
+    """
+
+    code: str = "OK"
+    message: str = "success"
+    data: T
+    trace_id: str = ""
+
+
+class ErrorResponse(BaseModel):
+    """统一错误响应。"""
+
+    code: str = Field(examples=["DUPLICATE_DOCUMENT"])
+    message: str = Field(examples=["该文档已存在，请勿重复上传"])
+    trace_id: str = Field(examples=["a1b2c3d4"])
+
+
+class AblationOverrides(BaseModel):
+    """消融开关覆盖。
+
+    所有字段默认 `None` 表示「沿用服务端配置」。传 `False` 才表示显式关闭。
+    """
+
+    enable_query_rewrite: bool | None = None
+    enable_hypothetical_document: bool | None = None
+    enable_dense_recall: bool | None = None
+    enable_sparse_recall: bool | None = None
+    enable_graph_recall: bool | None = None
+    enable_fusion: bool | None = None
+    enable_rerank: bool | None = None
+    enable_self_correction: bool | None = None
+
+    def updates(self) -> dict[str, bool]:
+        """只返回被显式设置的开关。"""
+        return {
+            key: value for key, value in self.model_dump().items() if value is not None
+        }
+
+
+class HealthComponent(BaseModel):
+    """单个依赖组件的健康状态。"""
+
+    status: str = Field(examples=["ok"])
+    detail: str = Field(default="", examples=["2592 个切片"])
+
+
+class HealthData(BaseModel):
+    """健康检查结果。
+
+    整体 `status` 为 `ok` 或 `degraded`。后者表示服务能启动但某个依赖
+    不可用，例如 Milvus 连接失败时文档管理与检索都不可用。
+    """
+
+    status: str = Field(examples=["ok"])
+    components: dict[str, HealthComponent]
+    # 当前服务端开关快照。调试页用它初始化开关，而不是在前端硬编码默认值 ——
+    # 否则 `.env` 改了开关，调试页显示的仍是旧状态。
+    ablation: dict[str, bool] = Field(default_factory=dict)
+    config_fingerprint: str = ""
+    trace_id: str = ""
+
+
+class DocumentItem(BaseModel):
+    """文档列表项。"""
+
+    doc_id: str
+    file_names: list[str] = Field(default_factory=list)
+    product_models: list[str] = Field(default_factory=list)
+    brand: str = ""
+    doc_type: str = ""
+    status: str = Field(
+        default="active",
+        examples=["active"],
+        description="active / indexing / queued / failed",
+    )
+    chunk_count: int = 0
+    job_id: str | None = None
+    message: str = ""
+
+
+class DocumentListData(BaseModel):
+    """分页文档列表。"""
+
+    items: list[DocumentItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class DocumentDetailData(BaseModel):
+    """文档详情。"""
+
+    item: DocumentItem
+
+
+class UploadData(BaseModel):
+    """上传响应。
+
+    上传是异步索引：接口先返回 `job_id`，前端轮询文档详情直到状态变为
+    `active` 或 `failed`。之所以不阻塞到索引完成，是因为 MinerU + OCR
+    可能需要数分钟，HTTP 连接等不起。
+    """
+
+    doc_id: str
+    job_id: str
+    file_names: list[str]
+    status: str = Field(examples=["queued"])
+    message: str = "已加入索引队列"
+
+
+class DeleteDocumentData(BaseModel):
+    """删除结果。"""
+
+    doc_id: str
+    deleted_chunks: int
+
+
+class ChatMessageIn(BaseModel):
+    """AI SDK 的 UIMessage 精简结构。
+
+    兼容两种输入：
+    - `parts`：AI SDK 7 的默认格式，文本在 `{"type": "text", "text": ...}`；
+    - `content`：普通聊天接口常见的纯字符串格式，便于 curl 调试。
+    """
+
+    role: str = "user"
+    content: str | None = None
+    parts: list[dict[str, Any]] | None = None
+
+
+class ChatRequest(BaseModel):
+    """问答请求。"""
+
+    messages: list[ChatMessageIn] = Field(default_factory=list)
+    question: str | None = Field(
+        default=None,
+        description="兼容 curl 的简化字段；与 messages 同时存在时优先使用它",
+    )
+    ablation: AblationOverrides | None = None
+
+
+class CitationData(BaseModel):
+    """结构化引用。"""
+
+    index: int
+    chunk_id: str
+    file_name: str
+    page_no: int = 1
+    heading_path: str = ""
+    snippet: str = ""
+
+
+class RetrievedChunkData(BaseModel):
+    """一条召回结果。"""
+
+    chunk_id: str
+    doc_id: str
+    text: str
+    score: float
+    source: str
+    rank: int
+    file_name: str = ""
+    page_no: int = 1
+    heading_path: str = ""
+    section_type: str = "body"
+    char_count: int = 0
+    entity_ids: list[str] = Field(default_factory=list)
+    graph_paths: list[str] = Field(default_factory=list)
+
+
+class RetrieveRequest(BaseModel):
+    """检索调试请求。"""
+
+    query: str = Field(min_length=1, max_length=2000)
+    top_k: int = Field(default=20, ge=1, le=100)
+    ablation: AblationOverrides | None = None
+
+
+class RetrieveData(BaseModel):
+    """检索全过程。
+
+    保留分路结果而不是只给合并后的列表，调试页才能回答「这条来自哪一路、
+    排名多少、为什么被精排提到前面」。
+    """
+
+    trace_id: str
+    question: str
+    retrieval_query: str
+    ablation: dict[str, bool]
+    config_fingerprint: str
+    elapsed_ms: float
+    recall: dict[str, list[RetrievedChunkData]]
+    ranked_chunk_ids: list[str]
+    contexts: list[RetrievedChunkData]
+    context_count: int
+    graph_paths: list[str] = Field(default_factory=list)

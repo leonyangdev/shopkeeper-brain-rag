@@ -8,8 +8,9 @@
 > `retrieval/registry.py`、`generation/`、`pipeline/rag.py` 与
 > `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、
 > `image_processing/` 与图片增强；阶段 3 新增 `retrieval/sparse.py`、
-> `retrieval/fusion/`、`rerank/`、`query/` 与 A~F 消融矩阵；API 随阶段 4
-> 补齐，顺序不变。
+> `retrieval/fusion/`、`rerank/`、`query/` 与 A~F 消融矩阵；阶段 4 新增
+> `api/`（FastAPI、SSE 协议适配、文档管理）与 `frontend/`（Next.js 16、
+> AI SDK、AI Elements），顺序不变。
 
 | 顺序 | 模块 | 先看哪个文件 | 要回答的问题 |
 |---|---|---|---|
@@ -28,7 +29,8 @@
 | 11 | `generation/` | `prompts.py` → `generator.py` → `citation.py` | 引用与拒答怎么实现？ |
 | 12 | `pipeline/` | `rag.py` | 改写 → 召回 → 融合 → 精排怎么串？开关在哪里生效？ |
 | 13 | `evaluation/` | `retrieval_metrics.py` → `report.py` | 为什么指标要按维度拆？配置指纹有什么用？ |
-| 14 | `api/` | `app.py` → `stream/` | 怎么变成 HTTP 服务？ |
+| 14 | `api/` | `app.py` → `deps.py` → `errors.py` → `stream/` | 怎么变成 HTTP 服务？SSE 协议与线程泵怎么配合？ |
+| 15 | `frontend/` | `app/page.tsx` → `lib/api.ts` → `components/ai-elements/` | `useChat` 怎么消费后端流？引用与检索过程怎么渲染？ |
 
 ## 每章配一个动手练习
 
@@ -43,6 +45,9 @@
 - 把 `RRF_K` 从 60 改到 10，对比 RRF 与「按名次交错」的 Recall@5
 - 关掉 `ENABLE_RERANK`，看质量掉多少、延迟降多少，判断精排是否值回票价
 - 只对 `single_hop` 开 `ENABLE_HYPOTHETICAL_DOCUMENT`，看 `exact_code` 是否如预期崩掉
+- 在调试页关闭 `ENABLE_RERANK`，观察 `contexts` 顺序与 `elapsed_ms` 的变化
+- 把 `api/stream/adapter.py` 的文本增量改成一次性发送，观察前端流式光标与停止按钮行为
+- 重复上传同一份 PDF，确认返回 `DUPLICATE_DOCUMENT` 而不是静默成功
 
 ## 学习型项目的读法
 

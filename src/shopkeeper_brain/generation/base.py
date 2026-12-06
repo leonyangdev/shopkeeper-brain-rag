@@ -14,6 +14,7 @@
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -62,3 +63,37 @@ class BaseLLM(ABC):
         Raises:
             GenerationError: 网络失败、鉴权失败、响应为空等。
         """
+
+    def stream_chat(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Iterator[str]:
+        """流式执行一次对话补全，逐段产出文本。
+
+        默认实现退化为「调用 `chat` 后一次性产出完整文本」。这样所有只实现
+        `chat` 的替身（单测、离线模型）无需改动就能被流式链路使用；
+        真正支持流式的客户端覆盖本方法即可获得逐 token 输出。
+
+        为什么不做成抽象方法：阶段 4 之前的所有实现都只需要 `chat`。
+        把它设成抽象方法会强迫每个已有实现（包括测试替身）补一个空壳，
+        属于为接口完整性付出无收益的改动。
+
+        Args:
+            messages: 消息列表，最后一条通常是 user。
+            temperature: 采样温度。省略时使用客户端默认值。
+            max_tokens: 输出上限。省略时使用客户端默认值。
+
+        Yields:
+            文本片段。调用方需要自行拼接成完整答案。
+
+        Raises:
+            GenerationError: 调用失败或返回空文本。
+        """
+        yield self.chat(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )

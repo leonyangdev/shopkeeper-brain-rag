@@ -3,15 +3,19 @@
   "tasks": [
     {
       "label": "▶ 一键启动全栈（开发）",
-      "detail": "基础设施、Attu 与文档站都在容器里一起起；后端（阶段 4）、前端（阶段 8）完成后加入 dependsOn",
-      "dependsOn": ["基础设施: 启动"],
+      "detail": "并行启动基础设施、后端 API 与前端开发服务器；启动后访问 http://localhost:3000",
+      "dependsOn": [
+        "基础设施: 启动",
+        "后端: 启动 API 服务",
+        "前端: 启动开发服务器"
+      ],
       "dependsOrder": "parallel",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": []
     },
     {
       "label": "■ 停止全部服务",
-      "dependsOn": ["基础设施: 停止", "前端: 停止"],
+      "dependsOn": ["基础设施: 停止", "后端: 停止", "前端: 停止"],
       "dependsOrder": "sequence",
       "problemMatcher": []
     },
@@ -62,6 +66,13 @@
       "label": "后端: 打开 Swagger 文档",
       "type": "shell",
       "command": "open http://localhost:8000/docs",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "后端: 停止",
+      "type": "shell",
+      "command": "pkill -f 'uvicorn shopkeeper_brain.api.app' || true",
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": []
     },

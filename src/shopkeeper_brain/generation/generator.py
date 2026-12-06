@@ -16,6 +16,9 @@
   在日志中告警，便于评测时统计「幻觉引用率」。
 """
 
+from collections.abc import Iterator
+from dataclasses import dataclass
+
 from shopkeeper_brain.core.answer import Answer
 from shopkeeper_brain.core.enums import AnswerStatus
 from shopkeeper_brain.core.retrieval import RetrievedChunk
@@ -31,6 +34,29 @@ from shopkeeper_brain.generation.prompts import (
 from shopkeeper_brain.utils.logging import get_logger, get_trace_id
 
 logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class AnswerTextDelta:
+    """流式生成过程中的一段文本增量。
+
+    它不是最终答案的一部分，而是「已经可以展示给用户」的片段。
+    调用方只负责转发，不应基于单个片段做拒答或引用判断 ——
+    拒答标记可能跨片段出现，引用编号也可能被切成两段。
+    """
+
+    text: str
+
+
+@dataclass(frozen=True)
+class AnswerFinished:
+    """流式生成结束，携带完整答案对象。
+
+    只有到了这一步才具备引用、拒答状态与可校验的正文。API 层据此发出
+    引用数据部件与结束帧；前端不能用之前收到的片段自行拼接最终答案。
+    """
+
+    answer: Answer
 
 
 class AnswerGenerator:
@@ -88,10 +114,7 @@ class AnswerGenerator:
                 trace_id=resolved_trace_id,
             )
 
-        messages = [
-            LLMMessage(role="system", content=SYSTEM_PROMPT),
-            LLMMessage(role="user", content=build_user_prompt(question, chunks)),
-        ]
+        messages = self._build_messages(question, chunks)
         raw_text = self._llm.chat(
             messages,
             temperature=self._temperature,
@@ -122,6 +145,129 @@ class AnswerGenerator:
             status=AnswerStatus.ANSWERED,
             trace_id=resolved_trace_id,
         )
+
+    def stream_generate(
+        self,
+        question: str,
+        chunks: list[RetrievedChunk],
+        *,
+        trace_id: str = "",
+    ) -> Iterator[AnswerTextDelta | AnswerFinished]:
+        """流式生成带引用的答案。
+
+        与 `generate` 的差异：
+        - 文本边生成边产出，用户不用等到整段答案完成；
+        - 引用与拒答状态只能在流结束后确定，因此通过 `AnswerFinished` 一次性给出。
+
+        为什么拒答标记要「扣留尾部」再判断：模型可能把
+        `INSUFFICIENT_EVIDENCE` 拆成多个 token 流出。若逐片段直接转发，
+        用户会看到半个内部标记。这里始终保留标记长度减一的尾部字符，
+        确认不是标记后再放出，代价只是十几个字符的延迟。
+
+        为什么标记出现后无法撤回已输出内容：流式协议没有「删除已发送文本」
+        这类帧。发现标记时把最终答案标记为 REFUSED，并让前端用拒答提示
+        覆盖展示，比假装成功更诚实。
+
+        Args:
+            question: 用户问题。
+            chunks: 检索到的参考资料。空列表会直接拒答。
+            trace_id: 追踪 ID。省略时读取当前上下文中的 trace_id。
+
+        Yields:
+            `AnswerTextDelta` 与最后一个 `AnswerFinished`。
+
+        Raises:
+            GenerationError: LLM 调用失败或整段流为空。
+        """
+        resolved_trace_id = trace_id or get_trace_id()
+
+        if not chunks:
+            logger.info("无召回结果，直接拒答", question_length=len(question))
+            answer = Answer(
+                text=REFUSAL_ANSWER,
+                status=AnswerStatus.REFUSED,
+                refused_reason="检索未返回任何相关切片",
+                trace_id=resolved_trace_id,
+            )
+            yield AnswerTextDelta(REFUSAL_ANSWER)
+            yield AnswerFinished(answer)
+            return
+
+        messages = self._build_messages(question, chunks)
+        emitted: list[str] = []
+        withheld = ""
+        refusal_detected = False
+
+        for delta in self._llm.stream_chat(
+            messages,
+            temperature=self._temperature,
+            max_tokens=self._max_tokens,
+        ):
+            if not delta:
+                continue
+            withheld += delta
+            if REFUSAL_MARKER in withheld:
+                refusal_detected = True
+                break
+            safe_length = len(withheld) - (len(REFUSAL_MARKER) - 1)
+            if safe_length <= 0:
+                continue
+            safe = withheld[:safe_length]
+            withheld = withheld[safe_length:]
+            emitted.append(safe)
+            yield AnswerTextDelta(safe)
+
+        if refusal_detected:
+            logger.info(
+                "模型判断资料不足，转为拒答",
+                chunk_count=len(chunks),
+                trace_id=resolved_trace_id,
+            )
+            answer = Answer(
+                text=REFUSAL_ANSWER,
+                status=AnswerStatus.REFUSED,
+                refused_reason="模型判断参考资料不足以回答",
+                trace_id=resolved_trace_id,
+            )
+            # 已流出的片段无法撤回。把拒答文案作为最后一段补发，前端根据
+            # AnswerFinished 中的 status 用提示条覆盖展示。
+            yield AnswerTextDelta(REFUSAL_ANSWER)
+            yield AnswerFinished(answer)
+            return
+
+        if withheld:
+            emitted.append(withheld)
+            yield AnswerTextDelta(withheld)
+
+        text = "".join(emitted).strip()
+        if not text:
+            raise GenerationError("LLM 返回了空文本")
+
+        result = self._citation_builder.build(text, chunks)
+        self._log_citation_problems(text, result, resolved_trace_id)
+        yield AnswerFinished(
+            Answer(
+                text=text,
+                citations=result.citations,
+                status=AnswerStatus.ANSWERED,
+                trace_id=resolved_trace_id,
+            )
+        )
+
+    @staticmethod
+    def _build_messages(
+        question: str,
+        chunks: list[RetrievedChunk],
+    ) -> list[LLMMessage]:
+        """构造系统消息与用户消息。
+
+        同步与流式共用，避免两条路径的 Prompt 在后续调整时不小心分叉 ——
+        一旦分叉，评测看到的答案与前端看到的答案就不是同一个模型行为了。
+        """
+        return [
+            LLMMessage(role="system", content=SYSTEM_PROMPT),
+            LLMMessage(role="user", content=build_user_prompt(question, chunks)),
+        ]
 
     @staticmethod
     def _log_citation_problems(

@@ -98,6 +98,37 @@ def test_apply_huggingface_env_clears_flags_when_online(
     assert "TRANSFORMERS_OFFLINE" not in os.environ
 
 
+def test_apply_huggingface_env_bypasses_proxy_for_llm_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """LLM 域名必须加入 NO_PROXY。
+
+    本机常配全局代理，代理进程未启动时 httpx 会把云端模型请求也发往
+    127.0.0.1:7890，表现为 Connection refused。加入直连列表后请求才能
+    到达 DeepSeek；已有条目要保留，避免覆盖用户自己的 NO_PROXY。
+    """
+    monkeypatch.setenv("NO_PROXY", "localhost")
+    monkeypatch.setenv("no_proxy", "localhost")
+    settings = _make_settings(
+        llm_bypass_proxy=True,
+        llm_base_url="https://api.deepseek.com/v1",
+    )
+    settings.apply_huggingface_env()
+    assert os.environ["NO_PROXY"] == "localhost,api.deepseek.com"
+    assert os.environ["no_proxy"] == "localhost,api.deepseek.com"
+
+
+def test_apply_huggingface_env_keeps_proxy_when_bypass_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """显式关闭直连时不得改写 NO_PROXY，供必须经代理访问模型的网络使用。"""
+    monkeypatch.setenv("NO_PROXY", "localhost")
+    monkeypatch.setenv("no_proxy", "localhost")
+    _make_settings(llm_bypass_proxy=False).apply_huggingface_env()
+    assert os.environ["NO_PROXY"] == "localhost"
+    assert os.environ["no_proxy"] == "localhost"
+
+
 def test_get_settings_returns_cached_singleton() -> None:
     """配置只解析一次，避免每次调用都读 `.env`。"""
     assert get_settings() is get_settings()

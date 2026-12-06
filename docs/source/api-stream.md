@@ -1,0 +1,131 @@
+# API 与流式协议
+
+阶段 4 把能力层包装成 HTTP 服务。本章按「一次请求怎么穿过 api/」的顺序读，重点看三处边界：组合根、错误归一、SSE 协议适配。
+
+## 1. 模块地图
+
+```text
+api/
+├── app.py                   # 应用工厂：CORS、中间件、路由、OpenAPI
+├── deps.py                  # 组合根：装配 pipeline，管理进程级单例
+├── errors.py                # 统一错误体与异常映射
+├── middleware.py            # 纯 ASGI 请求日志与 trace_id
+├── schemas.py               # Swagger 契约
+├── serializers.py           # 领域对象 → 响应字典
+├── document_service.py      # 上传、去重、后台索引、列表、删除
+├── routers/
+│   ├── health.py
+│   ├── documents.py
+│   ├── chat.py
+│   └── retrieve.py
+└── stream/
+    ├── protocol.py          # 帧编码
+    └── adapter.py           # 事件顺序 + 线程泵
+```
+
+推荐阅读顺序：
+
+```text
+app.py → deps.py → errors.py → routers/chat.py → stream/adapter.py → stream/protocol.py → document_service.py
+```
+
+## 2. 组合根为什么在 `deps.py`
+
+分层规则要求「`api/` 只依赖抽象」，但运行时必须有人决定「用 BGE-M3 还是别的嵌入模型」「用 Milvus 还是别的存储」。这个决定权收拢在 `api/deps.py` 一处，地位等同于 `scripts/` 下的入口：
+
+- 路由与服务模块只依赖 `ApiContainer` 暴露的方法；
+- 具体实现的 import 全部集中在 `deps.py`；
+- 测试可用 `FakeContainer` 替换，不加载任何模型。
+
+`ApiContainer` 是惰性的：构造它不会连接 Milvus、不会加载模型、不会创建线程池。这样 Milvus 暂时不可用时 `/docs` 仍能打开，健康检查能如实报告依赖状态。
+
+`RAGPipeline` 反而是每个请求新建的。它只持有组件引用，构造成本可以忽略；而 `AblationConfig` 是一次运行的不可变快照，检索调试页需要按请求覆盖开关，因此不能把 pipeline 做成全局单例。
+
+## 3. 错误为什么必须归一
+
+所有失败都返回同一结构：
+
+```json
+{"code": "DUPLICATE_DOCUMENT", "message": "该文档已存在……", "trace_id": "a1b2c3d4"}
+```
+
+实现分三层：
+
+1. **能力层抛业务异常**：`ConfigError`、`StorageError`、`RetrievalError` 等，不关心 HTTP。
+2. **`errors.py` 统一映射**：异常类型 → `(HTTP 状态码, 错误码)`，路由里不写 `try/except`。
+3. **未知异常兜底**：返回 500 + `INTERNAL_ERROR`，堆栈只写日志，不返回客户端。
+
+`trace_id` 由 `middleware.py` 在请求入口生成（或沿用上游 `X-Trace-Id` / `X-Request-Id`），写入日志上下文与响应头。用户报错时只需提供这个 ID。
+
+## 4. SSE 协议适配
+
+### 4.1 为什么用线程泵
+
+检索与生成都是同步阻塞调用：
+
+- BGE-M3 编码；
+- Milvus 查询；
+- litellm 流式读取。
+
+如果在 async 生成器里直接 `for` 循环，会卡住整个事件循环。`stream/adapter.py` 的做法是：
+
+```text
+生产者线程：for event in pipeline.stream_answer(...) → 放入 asyncio 队列
+事件循环：await queue.get() → 编码成 SSE 帧 → yield 给 Starlette
+```
+
+停止生成时，前端 `useChat` 的 `stop()` 会 abort fetch，Starlette 取消异步生成器，`finally` 设置 stop 事件，生产者线程在下一次循环退出。
+
+### 4.2 帧顺序
+
+```text
+start
+reasoning-start / reasoning-delta / reasoning-end
+data-retrieval-trace
+text-start
+text-delta × N
+text-end
+data-answer
+data-citations
+finish
+[DONE]
+```
+
+字段名是 AI SDK 的外部契约，写错一个字段前端只会表现为「收不到消息」。因此这些细节全部隔离在 `protocol.py`，升级 AI SDK 时只改这一处。
+
+### 4.3 为什么引用只能在最后发
+
+拒答标记 `INSUFFICIENT_EVIDENCE` 可能被模型拆成多个 token，引用编号也可能被切成两段。因此：
+
+- 文本增量只负责展示，不做拒答判断；
+- 流结束后由 `AnswerFinished` 给出完整 `Answer`（含 `citations` 与 `status`）；
+- API 层据此发 `data-answer` 与 `data-citations`。
+
+前端不能用已经收到的片段自行拼接「最终答案」，否则会与服务端的引用编号不一致。
+
+## 5. 文档上传与后台索引
+
+上传接口只做三件事：落盘、去重、入队。
+
+```text
+POST /api/v1/documents/upload
+  → 校验 %PDF 头与大小
+  → file_hash 落盘到 data/uploads/{file_hash}/
+  → parser.inspect 计算 doc_id
+  → 向量库已存在同 doc_id？→ 409
+  → 提交后台索引任务
+```
+
+为什么异步：MinerU + OCR + 图片描述可能需要数分钟，HTTP 连接等不起。
+
+为什么单线程：BGE-M3 与视觉模型都是重资源，并发索引只会互相抢内存。
+
+为什么去重用 doc_id 而不是文件名：同一份手册可能以多个型号名发布，文件名不同但内容相同，应提示重复而不是静默合并。
+
+## 6. 动手练习
+
+- 把 `adapter.py` 的文本增量改成一次性发送，观察前端流式光标与停止按钮行为。
+- 关掉 `errors.py` 对 `StorageError` 的映射，看前端是否还能展示可读错误。
+- 把 `RequestLogMiddleware` 换成 `BaseHTTPMiddleware`，用 curl 观察 SSE 是否出现整段缓冲。
+- 给 `/api/v1/retrieve` 增加一个只返回前 10 条的参数，思考应该改路由、服务还是 pipeline。
+- 重复上传同一份 PDF，确认返回 409，并从 `trace_id` 在日志中找到这次请求。

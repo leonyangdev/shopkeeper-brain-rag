@@ -26,6 +26,9 @@ dependencies = [
     "mlx-vlm==0.3.9",
     "minio>=7.2",
     "torchvision>=0.29.2",
+    "fastapi>=0.165.1",
+    "uvicorn[standard]>=0.55.0",
+    "python-multipart>=0.0.34",
 ]
 
 [dependency-groups]
@@ -67,6 +70,11 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = ["shopkeeper_brain"]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI 的依赖注入与文件参数必须写成函数默认值（Depends(...) / File(...)），
+# B008 在这里是框架用法，不是可变默认参数的 bug。
+"src/shopkeeper_brain/api/routers/*.py" = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

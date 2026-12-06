@@ -43,6 +43,37 @@ class ChunkRecord:
     sparse_vector: dict[int, float] | None = None
 
 
+@dataclass(frozen=True)
+class DocumentRecord:
+    """从切片行聚合出的文档摘要。
+
+    向量库没有独立的文档表，文档级信息分散在每条切片行上。API 的文档
+    列表需要「一份文档一行」，因此在存储层做聚合，而不是让上层拿到
+    几千条切片再自己 group by。
+
+    Args:
+        doc_id: 文档 ID。
+        file_names: 该文档合并后的全部文件名。
+        product_models: 全部适用型号。
+        brand: 品牌。
+        product_line: 产品线。
+        category: 品类。
+        doc_type: 文档类型。
+        chunk_count: 切片数。
+        is_active: 是否至少有一条切片未软删除。
+    """
+
+    doc_id: str
+    file_names: tuple[str, ...]
+    product_models: tuple[str, ...]
+    brand: str = ""
+    product_line: str = ""
+    category: str = ""
+    doc_type: str = ""
+    chunk_count: int = 0
+    is_active: bool = True
+
+
 class BaseVectorStore(ABC):
     """向量存储契约。"""
 
@@ -98,6 +129,31 @@ class BaseVectorStore(ABC):
 
         Returns:
             数量。
+        """
+
+    @abstractmethod
+    def list_documents(self) -> list[DocumentRecord]:
+        """聚合出全部文档摘要。
+
+        当前实现一次性扫描全部切片行并在客户端聚合。数据量在数万条以内
+        足够用；若未来语料规模增长到百万级，应改为独立的文档表或
+        Milvus 的分组查询。
+
+        Returns:
+            按文件名排序的文档摘要列表。
+        """
+
+    @abstractmethod
+    def count_document_chunks(self, doc_id: str) -> int:
+        """统计某文档的切片数。
+
+        删除文档前用它给出「删了多少条」的反馈，也用于文档详情展示。
+
+        Args:
+            doc_id: 文档 ID。
+
+        Returns:
+            切片数量。
         """
 
     @abstractmethod

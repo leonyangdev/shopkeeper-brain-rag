@@ -98,9 +98,21 @@ E 查询改写 66.42%、F HyDE 66.42%，均未超过 D。精排单项增益最�
 > A 组 55.97% 是统一 CPU 查询嵌入 + `ef=512` 后的重新基线；v2.1 的 50.75%
 > 来自旧评测环境，两者之差不是阶段 3 的技术增益。
 
-下一步：阶段 4 · FastAPI 服务化与 Next.js 前端。
+**阶段 4 · API 服务与前端联调 —— 已完成。**
+
+| 交付物 | 内容 |
+|---|---|
+| REST API | FastAPI 工厂、CORS、请求追踪、统一错误体、Swagger `/docs` |
+| 流式问答 | 后端直接输出 AI SDK UI Message Stream Protocol（SSE） |
+| 文档管理 | 上传 → 异步索引 → 状态轮询 → 删除，重复内容返回 409 |
+| 检索调试 | 分路召回、融合排序、最终上下文、实时消融开关 |
+| 前端 | Next.js 16 App Router + AI SDK 7 + AI Elements 风格组件 |
+| 质量 | 后端 195 项测试通过；前端 `typecheck` 与 `build` 通过 |
+
+下一步：阶段 5 · 知识图谱与多跳检索。
 
 - 阅读阶段 1：[阶段 1 · Indexing Pipeline](/phases/phase-1)
 - 阅读阶段 2：[阶段 2 · 问答闭环与基线](/phases/phase-2)
 - 阅读阶段 2.1：[阶段 2.1 · MinerU 与切片升级](/phases/phase-2.1)
 - 阅读阶段 3：[阶段 3 · 检索增强与消融](/phases/phase-3)
+- 阅读阶段 4：[阶段 4 · API 与前端](/phases/phase-4)

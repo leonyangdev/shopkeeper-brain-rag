@@ -20,6 +20,7 @@
   Neo4j 故障时仍应能用向量召回作答，否则可用性会被一个可选组件拖垮。
 """
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
 from shopkeeper_brain.core.ablation import AblationConfig
@@ -27,7 +28,11 @@ from shopkeeper_brain.core.answer import Answer
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.core.retrieval import GraphPath, RetrievedChunk
 from shopkeeper_brain.exceptions import ConfigError, ShopkeeperBrainError
-from shopkeeper_brain.generation.generator import AnswerGenerator
+from shopkeeper_brain.generation.generator import (
+    AnswerFinished,
+    AnswerGenerator,
+    AnswerTextDelta,
+)
 from shopkeeper_brain.knowledge_graph.augmenter import GraphAugmenter
 from shopkeeper_brain.query.base import (
     BaseHypotheticalDocumentGenerator,
@@ -73,6 +78,22 @@ class RAGState:
     contexts: tuple[RetrievedChunk, ...] = ()
     graph_context: tuple[GraphPath, ...] = ()
     answer: Answer | None = None
+
+
+@dataclass(frozen=True)
+class RetrievalCompleted:
+    """检索阶段完成事件。
+
+    流式问答必须先告诉调用方「检索到了什么」，再开始生成。把它做成事件
+    而不是让调用方先调 `retrieve` 再调生成，是为了让 API 层只消费一条事件流，
+    不必知道检索与生成的先后细节。
+    """
+
+    state: RAGState
+
+
+# 流式问答的事件联合。顺序即协议顺序：检索完成 → 若干文本增量 → 最终答案。
+RAGStreamEvent = RetrievalCompleted | AnswerTextDelta | AnswerFinished
 
 
 class RAGPipeline:
@@ -241,6 +262,42 @@ class RAGPipeline:
             trace_id=state.trace_id,
         )
         return replace(state, answer=answer)
+
+    def stream_answer(
+        self,
+        question: str,
+        *,
+        trace_id: str = "",
+    ) -> Iterator[RAGStreamEvent]:
+        """流式执行完整问答链路。
+
+        事件顺序固定为：`RetrievalCompleted` → 若干 `AnswerTextDelta` →
+        `AnswerFinished`。API 层据此先推送检索过程，再逐段推送答案。
+
+        为什么检索不在异步事件循环里直接跑：BGE-M3 编码与 Milvus 检索都是
+        同步阻塞调用，直接放在 async 函数里会卡住整个事件循环，其他请求
+        只能排队。由调用方把整条事件流丢进线程执行，是阶段 4 的边界选择。
+
+        Args:
+            question: 用户问题。
+            trace_id: 追踪 ID。
+
+        Yields:
+            检索完成事件、文本增量与最终答案。
+
+        Raises:
+            ConfigError: 未注入生成器。
+            GenerationError: LLM 调用失败。
+        """
+        state = self.retrieve(question, trace_id=trace_id)
+        yield RetrievalCompleted(state=state)
+        if self._generator is None:
+            raise ConfigError("未注入 AnswerGenerator，无法执行生成步骤")
+        yield from self._generator.stream_generate(
+            question,
+            list(state.contexts),
+            trace_id=state.trace_id,
+        )
 
     def _understand_query(self, question: str) -> str:
         """按开关执行查询理解，返回实际用于召回的查询文本。

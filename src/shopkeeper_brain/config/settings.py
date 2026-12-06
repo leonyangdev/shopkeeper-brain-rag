@@ -19,6 +19,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -52,6 +53,10 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek-chat"
     llm_api_key: str = ""
     llm_base_url: str = "https://api.deepseek.com/v1"
+    # 国内 DeepSeek/Qwen 通常可直连，而开发者本机常配了全局代理。代理进程
+    # 未启动时，httpx 仍会把请求发给 127.0.0.1:7890 并报 Connection refused。
+    # 默认让 LLM 域名绕过代理；若你的网络必须经代理访问模型，设为 false。
+    llm_bypass_proxy: bool = True
     llm_temperature: float = Field(default=0.1, ge=0.0, le=2.0)
     # 输出上限与超时都做成配置：答案长度和网络环境因部署位置而异，
     # 硬编码会让「换个模型就超时」变成改代码才能解决的事。
@@ -213,6 +218,24 @@ class Settings(BaseSettings):
     # ── 前端 ──
     next_public_api_base_url: str = "http://localhost:8000"
 
+    # ── API 服务（阶段 4） ──
+    api_title: str = "掌柜智库 API"
+    api_version: str = "0.1.0"
+    # 开发期前端跑在 3000 端口，需要跨域直连后端。用逗号分隔多个来源，
+    # 生产环境由 nginx 同源反代后应改为空字符串（不开放跨域）。
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    # 上传文件的落盘目录。必须与 data/raw 分开：data/raw 是人工维护的语料，
+    # 上传目录是运行时数据，混在一起会让「重建索引」意外把用户上传的文件一起扫进去。
+    upload_dir: Path = Path("data/uploads")
+    max_upload_mb: int = Field(default=100, gt=0)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """把逗号分隔的 CORS 来源解析成列表。"""
+        return [
+            origin.strip() for origin in self.cors_origins.split(",") if origin.strip()
+        ]
+
     def to_ablation_config(self) -> AblationConfig:
         """导出本次运行使用的消融配置快照。
 
@@ -246,6 +269,22 @@ class Settings(BaseSettings):
         else:
             os.environ.pop("HF_HUB_OFFLINE", None)
             os.environ.pop("TRANSFORMERS_OFFLINE", None)
+
+        # httpx / requests 读取 NO_PROXY 与 no_proxy。把 LLM 域名加入直连列表，
+        # 避免本机代理未启动时把云端模型请求也发往失效的代理端口。
+        # 只影响当前进程，不修改用户的全局环境。
+        if self.llm_bypass_proxy:
+            host = urlparse(self.llm_base_url).hostname
+            if host:
+                for key in ("NO_PROXY", "no_proxy"):
+                    entries = [
+                        item.strip()
+                        for item in os.environ.get(key, "").split(",")
+                        if item.strip()
+                    ]
+                    if host not in entries:
+                        entries.append(host)
+                    os.environ[key] = ",".join(entries)
 
 
 @lru_cache(maxsize=1)

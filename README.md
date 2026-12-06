@@ -45,7 +45,13 @@
 
 > v2.1 的 50.75% 是历史环境（MPS 查询嵌入 + 默认 ef）下的数字；A 的 55.97% 是统一到 CPU + `ef=512` 后的重新基线，**不是阶段 3 的技术增益**。阶段 3 的增量只看 A → B → C → D → E/F。
 
-下一步：阶段 4 · FastAPI 服务化与 Next.js 前端。
+**阶段 4 · API 服务与前端联调 —— 已完成。**
+
+阶段 4 交付：FastAPI 工厂与 4 组路由（健康检查 / 文档管理 / 问答 / 检索调试）、统一错误体与 `trace_id`、AI SDK UI Message Stream Protocol 适配、上传异步索引与去重、Next.js 16 + AI SDK 7 前端（对话 / 文档 / 检索调试三页）、AI Elements 风格的引用与检索过程组件。
+
+阶段 4 实测：Swagger `/docs` 与 ReDoc 可访问；真实 Milvus + 本地模型 + LLM 完成「上传 → 索引 → 提问 → 流式 → 引用」闭环；重复上传返回 409；前端 `typecheck` / `build` 通过；后端 **199 项测试**通过；D 配置检索 Recall@5 **68.38%**，与阶段 3 一致。完整说明见[阶段 4 · API 与前端](docs/phases/phase-4.md)。
+
+下一步：阶段 5 · 知识图谱与多跳检索。
 
 ## 快速开始
 
@@ -60,14 +66,20 @@ docker compose -f docker-compose.infra.yml up -d
 
 uv run python scripts/check_models.py                    # 校验本地模型可加载、维度正确
 uv run python scripts/ingest.py data/raw --recreate      # 建立索引（首次需数分钟）
+
+# 启动后端与前端（两个终端，或 VS Code 一键启动）
+make api                                                 # http://localhost:8000/docs
+make frontend-install && make frontend                   # 首次安装依赖；http://localhost:3000
 ```
 
-VS Code 里按 `Cmd+Shift+B` 选「▶ 一键启动全栈（开发）」等价于上面的 `docker compose` 命令；`Cmd+Shift+P` →「■ 停止全部服务」停止。
+VS Code 里按 `Cmd+Shift+B` 选「▶ 一键启动全栈（开发）」会并行启动基础设施、后端与前端；`Cmd+Shift+P` →「■ 停止全部服务」停止。
 
 启动后可直接访问：
 
 | 地址 | 服务 |
 |---|---|
+| <http://localhost:3000> | 前端（对话 / 文档管理 / 检索调试） |
+| <http://localhost:8000/docs> | 后端 Swagger UI |
 | <http://localhost:5173> | 文档站（改 markdown 自动刷新） |
 | <http://localhost:8001> | Attu —— Milvus 管理界面（已预置 `local-milvus` 连接） |
 | <http://localhost:9001> | MinIO 控制台 |
@@ -78,14 +90,17 @@ VS Code 里按 `Cmd+Shift+B` 选「▶ 一键启动全栈（开发）」等价�
 环境自检：
 
 ```bash
-uv run pytest -q                               # 单元测试
-uv run pytest -q tests/integration -m integration   # Milvus 集成测试（需容器已启动）
+uv run pytest -q                               # 全量测试（含 Milvus 集成，需容器已启动）
+uv run pytest -q tests/integration -m integration   # 只跑 Milvus 集成测试
 uv run python scripts/check_milvus.py          # Milvus 连通性与稀疏向量支持
 uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对齐
 uv run python scripts/inspect_schema.py        # 索引结果、schema 与型号过滤检查
+cd frontend && npm run typecheck && npm run build   # 前端类型与生产构建
 ```
 
-全部通过，说明本地环境与阶段 3 的验收结果一致。
+如果 Mac 上开了系统代理但代理进程未启动，gRPC / httpx 可能把 `localhost:19530` 或 LLM 域名也走代理并报 `Connection refused`。后端已默认让本机 Milvus 与 `LLM_BASE_URL` 域名绕过代理（`LLM_BYPASS_PROXY=true`）；若仍遇到连接失败，可临时去掉代理环境变量：`env -u http_proxy -u https_proxy -u all_proxy uv run pytest -q`。
+
+全部通过，说明本地环境与阶段 4 的验收结果一致。
 
 想在宿主机直接调文档站（而非容器）：先 `docker compose -f docker-compose.infra.yml stop docs` 让出 5173，再 `make docs-dev`，依赖需先 `cd docs && pnpm install`。
 
@@ -96,6 +111,8 @@ uv run python scripts/inspect_schema.py        # 索引结果、schema 与型号
 ## 文档
 
 - [文档站](docs/index.md) —— 快速启动、架构说明、源码阅读指引（`make docs-dev` 本地预览）
+- [阶段 4 · API 与前端](docs/phases/phase-4.md) —— 接口契约、SSE 协议、文档管理与前端联调
+- [API 与流式协议](docs/source/api-stream.md) —— 源码阅读：组合根、错误归一、线程泵
 - [阶段 3 · 检索增强与消融](docs/phases/phase-3.md) —— A~F 矩阵、分维度指标、推荐配置与趋势数据
 - [阶段 2.1 · MinerU 与切片升级](docs/phases/phase-2.1.md) —— v2.1 的解析、图片增强与同题集指标
 - [PLAN.md](PLAN.md) —— 0~8 九阶段规划 + v2.1/v3 迭代与验收标准
@@ -121,9 +138,11 @@ src/shopkeeper_brain/
 ├── evaluation/      评测
 ├── api/             HTTP 服务
 └── utils/           日志、哈希、文本工具
+
+frontend/            Next.js 16 前端（对话 / 文档管理 / 检索调试）
 ```
 
-阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；阶段 3 已实现 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/`、`query/`，索引阶段开始写入稀疏向量；API 随阶段 4 落地，图谱与自修正分别留到阶段 5/6。
+阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；阶段 3 已实现 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/`、`query/`，索引阶段开始写入稀疏向量；阶段 4 已实现 `api/`（FastAPI、SSE 适配、文档管理）与 `frontend/`，图谱与自修正分别留到阶段 5/6。
 
 ## 检索评测常用命令
 

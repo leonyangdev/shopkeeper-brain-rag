@@ -1,0 +1,85 @@
+"""检索调试路由。
+
+职责：只跑检索链路（不调用生成模型），返回分路召回、融合排序与
+最终上下文的完整明细，供调试页定位「为什么这条没被召回」。
+
+在分层中的位置：api/ 路由层。
+
+设计要点：
+- **零 LLM 成本**：查询改写与 HyDE 若被开关启用，仍会调用 LLM；默认配置
+  已关闭这两项，调试页初始加载不会产生费用。
+- **返回全部候选而不是截断后的上下文**：调试的核心是看「第 11 名被谁
+  挤掉了」，只给 Prompt 里的 5 条无法回答这个问题。
+"""
+
+from time import perf_counter
+
+from fastapi import APIRouter, Depends
+
+from shopkeeper_brain.api.deps import ApiContainer, get_container, resolve_ablation
+from shopkeeper_brain.api.errors import ok
+from shopkeeper_brain.api.schemas import (
+    ApiResponse,
+    ErrorResponse,
+    RetrieveData,
+    RetrieveRequest,
+)
+from shopkeeper_brain.api.serializers import chunk_to_data
+from shopkeeper_brain.utils.logging import get_logger, get_trace_id
+
+logger = get_logger(__name__)
+
+router = APIRouter(prefix="/retrieve", tags=["检索调试"])
+
+
+@router.post(
+    "",
+    response_model=ApiResponse[RetrieveData],
+    summary="检索调试",
+    description=(
+        "执行一次完整检索（查询理解 → 多路召回 → 融合 → 精排 → 上下文截断），"
+        "返回每一路的原始结果与最终排序。支持通过 `ablation` 临时覆盖消融开关，"
+        "开关关闭时走明确降级路径（例如关闭精排则保持融合顺序）。"
+        "本接口不调用生成模型；除非显式开启查询改写或 HyDE。"
+    ),
+    responses={
+        400: {"model": ErrorResponse, "description": "查询为空或开关组合非法"},
+        502: {"model": ErrorResponse, "description": "召回或精排失败"},
+        503: {"model": ErrorResponse, "description": "向量库不可用"},
+    },
+)
+def retrieve(
+    payload: RetrieveRequest,
+    container: ApiContainer = Depends(get_container),
+) -> dict:
+    """执行检索并返回全过程。"""
+    ablation = resolve_ablation(container.settings, payload.ablation)
+    pipeline = container.build_rag_pipeline(ablation, top_k=payload.top_k)
+    started = perf_counter()
+    state = pipeline.retrieve(payload.query)
+    elapsed_ms = (perf_counter() - started) * 1000
+
+    data = RetrieveData(
+        trace_id=state.trace_id,
+        question=state.question,
+        retrieval_query=state.retrieval_query,
+        ablation=ablation.as_dict(),
+        config_fingerprint=ablation.fingerprint(),
+        elapsed_ms=round(elapsed_ms, 1),
+        recall={
+            str(source): [chunk_to_data(chunk) for chunk in chunks]
+            for source, chunks in state.recall_results.items()
+        },
+        ranked_chunk_ids=list(state.ranked_chunk_ids),
+        contexts=[chunk_to_data(chunk) for chunk in state.contexts],
+        context_count=len(state.contexts),
+        graph_paths=[path.as_readable() for path in state.graph_context],
+    )
+    logger.info(
+        "检索调试完成",
+        question_length=len(payload.query),
+        elapsed_ms=round(elapsed_ms, 1),
+        contexts=len(state.contexts),
+        trace_id=get_trace_id(),
+    )
+    return ok(data.model_dump())

@@ -3,7 +3,7 @@
 # 也避免 README 与脚本里各写一份导致不一致。
 
 .DEFAULT_GOAL := help
-.PHONY: help install infra-up infra-down infra-logs models test lint format check ingest query eval-retrieval verify-ids docs-dev docs-build clean
+.PHONY: help install infra-up infra-down infra-logs models verify-ids test test-all lint format check ingest query eval-retrieval api frontend-install frontend frontend-check docs-dev docs-build clean
 
 help: ## 列出可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -49,6 +49,18 @@ query: ## 命令行问答（阶段 2 提供）
 
 eval-retrieval: ## 检索指标评测（阶段 2 提供）
 	uv run python scripts/eval_retrieval.py
+
+api: ## 启动后端 API（阶段 4 提供，Swagger 在 /docs）
+	uv run uvicorn shopkeeper_brain.api.app:app --reload --host 0.0.0.0 --port 8000
+
+frontend-install: ## 安装前端依赖（阶段 4 提供）
+	cd frontend && npm install
+
+frontend: ## 启动前端开发服务器（阶段 4 提供）
+	cd frontend && npm run dev
+
+frontend-check: ## 前端类型检查与生产构建
+	cd frontend && npm run typecheck && npm run build
 
 docs-dev: ## 本地启动文档站（需先停掉容器里的 docs）
 	cd docs && pnpm run docs:dev

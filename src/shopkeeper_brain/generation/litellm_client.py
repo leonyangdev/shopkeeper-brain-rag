@@ -19,6 +19,7 @@
 import importlib
 import logging
 import os
+from collections.abc import Iterator
 
 from shopkeeper_brain.exceptions import GenerationError
 from shopkeeper_brain.generation.base import BaseLLM, LLMMessage
@@ -99,27 +100,11 @@ class LiteLLMClient(BaseLLM):
         max_tokens: int | None = None,
     ) -> str:
         """调用 LLM 完成一次对话补全。"""
-        if not messages:
-            raise GenerationError("消息列表为空，无法调用 LLM")
-
-        kwargs: dict[str, object] = {
-            "model": self.model_name,
-            "messages": [
-                {"role": message.role, "content": message.content}
-                for message in messages
-            ],
-            "temperature": temperature
-            if temperature is not None
-            else self._temperature,
-            "timeout": self._timeout_seconds,
-        }
-        resolved_max_tokens = max_tokens if max_tokens is not None else self._max_tokens
-        if resolved_max_tokens is not None:
-            kwargs["max_tokens"] = resolved_max_tokens
-        if self._api_key:
-            kwargs["api_key"] = self._api_key
-        if self._base_url:
-            kwargs["api_base"] = self._base_url
+        kwargs = self._build_request_kwargs(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
 
         # DeepSeek 偶发返回空 content（不是异常），重试一次通常即可恢复。
         # 只对「空文本」重试，不对网络异常盲目重试 —— 鉴权失败重试三次
@@ -152,3 +137,103 @@ class LiteLLMClient(BaseLLM):
             logger.warning("LLM 返回空文本，准备重试", attempt=attempt + 1)
 
         raise GenerationError(f"LLM 连续返回空文本：{last_content!r}")
+
+    def stream_chat(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Iterator[str]:
+        """流式调用 LLM，逐段产出文本。
+
+        为什么流式不重试：重试意味着把已经推送给前端的片段作废。用户看到
+        一段文字后突然重来，比直接报错更困惑。流式路径只在「一个片段都没
+        产出」时抛错，由调用方决定是否提示用户重试。
+
+        Args:
+            messages: 消息列表。
+            temperature: 采样温度。
+            max_tokens: 输出上限。
+
+        Yields:
+            文本片段。
+
+        Raises:
+            GenerationError: 网络失败、鉴权失败或整段流为空。
+        """
+        kwargs = self._build_request_kwargs(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        kwargs["stream"] = True
+
+        emitted = False
+        try:
+            response = self._ensure_module().completion(**kwargs)
+            for chunk in response:
+                delta = _extract_delta(chunk)
+                if not delta:
+                    continue
+                emitted = True
+                yield delta
+        except Exception as error:
+            raise GenerationError(f"LLM 流式调用失败：{error}") from error
+
+        if not emitted:
+            raise GenerationError("LLM 流式返回空文本")
+        logger.info("LLM 流式调用完成", model=self.model_name)
+
+    def _build_request_kwargs(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float | None,
+        max_tokens: int | None,
+    ) -> dict[str, object]:
+        """构造 litellm 请求参数。
+
+        同步与流式共用同一份参数拼装逻辑，避免两条路径在模型名、超时或
+        max_tokens 上出现偏差 —— 这类偏差会表现为「流式答得不一样」，
+        很难联想到是参数不一致。
+        """
+        if not messages:
+            raise GenerationError("消息列表为空，无法调用 LLM")
+
+        kwargs: dict[str, object] = {
+            "model": self.model_name,
+            "messages": [
+                {"role": message.role, "content": message.content}
+                for message in messages
+            ],
+            "temperature": temperature
+            if temperature is not None
+            else self._temperature,
+            "timeout": self._timeout_seconds,
+        }
+        resolved_max_tokens = max_tokens if max_tokens is not None else self._max_tokens
+        if resolved_max_tokens is not None:
+            kwargs["max_tokens"] = resolved_max_tokens
+        if self._api_key:
+            kwargs["api_key"] = self._api_key
+        if self._base_url:
+            kwargs["api_base"] = self._base_url
+        return kwargs
+
+
+def _extract_delta(chunk: object) -> str:
+    """从 litellm 的流式响应块中取出文本增量。
+
+    litellm 对不同厂商的流式响应做了统一，但首个块通常是 role 声明、
+    末个块可能只带 finish_reason，两者的 content 都是 None。这里统一
+    返回空字符串，让调用方只处理「有内容」的分支。
+    """
+    try:
+        choices = chunk.choices
+        if not choices:
+            return ""
+        content = choices[0].delta.content
+    except (AttributeError, IndexError, KeyError):
+        return ""
+    return content if isinstance(content, str) else ""

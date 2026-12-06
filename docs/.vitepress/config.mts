@@ -73,6 +73,12 @@ export default defineConfig({
             { text: '3.4 查询改写', link: '/phases/phase-3-query-rewrite' },
             { text: '3.5 HyDE', link: '/phases/phase-3-hypothetical-document' }
           ]
+        },
+        {
+          text: '阶段 4 · API 与前端',
+          items: [
+            { text: '总览与验收', link: '/phases/phase-4' }
+          ]
         }
       ],
       '/source/': [
@@ -80,7 +86,8 @@ export default defineConfig({
           text: '源码阅读指引',
           items: [
             { text: '推荐阅读顺序', link: '/source/reading-path' },
-            { text: '领域模型', link: '/source/core' }
+            { text: '领域模型', link: '/source/core' },
+            { text: 'API 与流式协议', link: '/source/api-stream' }
           ]
         }
       ]
