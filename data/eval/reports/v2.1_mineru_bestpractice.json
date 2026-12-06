@@ -1,0 +1,144 @@
+{
+  "generated_at": "2026-12-05T12:42:00.183262+00:00",
+  "eval_set": "data/eval/retrieval_set.jsonl",
+  "eval_set_version": "retrieval_set",
+  "split": "all",
+  "top_k": 20,
+  "questions_total": 80,
+  "questions_scored": 67,
+  "questions_skipped_no_gold": 13,
+  "annotation_gaps": [
+    {
+      "id": "q018",
+      "dimension": "single_hop",
+      "status": "evidence_not_indexed"
+    }
+  ],
+  "dimension_counts": {
+    "single_hop": 32,
+    "multi_hop": 16,
+    "exact_code": 12,
+    "table_figure": 8,
+    "out_of_scope": 12
+  },
+  "ablation_config": {
+    "enable_dense_recall": true,
+    "enable_fusion": false,
+    "enable_graph_recall": false,
+    "enable_hypothetical_document": false,
+    "enable_query_rewrite": false,
+    "enable_rerank": false,
+    "enable_self_correction": false,
+    "enable_sparse_recall": false
+  },
+  "config_fingerprint": "b5c331cd",
+  "pipeline_config": {
+    "parser_strategy": "mineru",
+    "mineru_tier": "standard",
+    "image_vision_enabled": true,
+    "chunk_strategy": "best_practice",
+    "chunk_size": 300,
+    "chunk_overlap": 30,
+    "embedding_model": "BAAI/bge-m3"
+  },
+  "metrics": {
+    "overall": {
+      "recall": {
+        "1": 0.1866,
+        "3": 0.4726,
+        "5": 0.5597
+      },
+      "mrr_at_k": 0.4127,
+      "mrr_k": 10,
+      "hit_rate": {
+        "5": 0.6418
+      },
+      "hit_k": 5,
+      "evaluated": 67,
+      "skipped": 13
+    },
+    "by_dimension": {
+      "single_hop": {
+        "recall": {
+          "1": 0.0968,
+          "3": 0.4839,
+          "5": 0.5484
+        },
+        "mrr_at_k": 0.2968,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.5484
+        },
+        "hit_k": 5,
+        "evaluated": 31,
+        "skipped": 1
+      },
+      "multi_hop": {
+        "recall": {
+          "1": 0.2188,
+          "3": 0.4167,
+          "5": 0.5
+        },
+        "mrr_at_k": 0.5833,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.8125
+        },
+        "hit_k": 5,
+        "evaluated": 16,
+        "skipped": 0
+      },
+      "exact_code": {
+        "recall": {
+          "1": 0.4167,
+          "3": 0.5,
+          "5": 0.625
+        },
+        "mrr_at_k": 0.5444,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.6667
+        },
+        "hit_k": 5,
+        "evaluated": 12,
+        "skipped": 0
+      },
+      "table_figure": {
+        "recall": {
+          "1": 0.125,
+          "3": 0.5,
+          "5": 0.625
+        },
+        "mrr_at_k": 0.3229,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.625
+        },
+        "hit_k": 5,
+        "evaluated": 8,
+        "skipped": 0
+      },
+      "out_of_scope": {
+        "recall": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "mrr_at_k": 0.0,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.0
+        },
+        "hit_k": 5,
+        "evaluated": 0,
+        "skipped": 12
+      }
+    }
+  },
+  "latency_ms": {
+    "mean": 42.7,
+    "p50": 41.3,
+    "p95": 49.9,
+    "max": 89.7
+  }
+}
