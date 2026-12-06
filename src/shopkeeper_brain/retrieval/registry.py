@@ -18,8 +18,9 @@
   用位置会把结果分配给错误的路，且这类错误在单测之外很难发现。
 """
 
-from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from time import perf_counter
 
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.core.retrieval import RetrievedChunk
@@ -89,6 +90,92 @@ class RetrieverRegistry:
             ConfigError: 没有任何一路同时满足「已注册」与「被要求执行」。
             RetrievalError: 所有被执行的路都失败了。
         """
+        collected: dict[RecallSource, list[RetrievedChunk]] = {}
+        for source, chunks, _ in self.retrieve_each(
+            query,
+            top_k_by_source,
+            tenant_id=tenant_id,
+            expr=expr,
+        ):
+            collected[source] = chunks
+        # 键按注册顺序返回，便于日志与报告稳定排序（并行完成顺序不固定）。
+        return {
+            source: collected[source]
+            for source in self._retrievers
+            if source in collected
+        }
+
+    def retrieve_each(
+        self,
+        query: str,
+        top_k_by_source: Mapping[RecallSource, int],
+        *,
+        tenant_id: str | None = None,
+        expr: str | None = None,
+    ) -> Iterator[tuple[RecallSource, list[RetrievedChunk], float]]:
+        """并行执行所有已启用的召回，按完成顺序逐路产出。
+
+        为什么不让调用方直接用 `retrieve_all`：检索调试页要「哪一路先回来
+        就先点亮哪一路」，一次性拿到字典就丢掉了完成顺序与单路耗时。
+        `retrieve_all` 反过来只是把这里的结果收集成字典，避免两套并行逻辑。
+
+        Args:
+            query: 用户问题。
+            top_k_by_source: 每路返回数量。
+            tenant_id: 租户过滤，透传给每一路。
+            expr: 额外标量过滤，透传给每一路。
+
+        Yields:
+            （来源, 候选列表, 单路耗时毫秒）。某一路失败时候选为空列表。
+
+        Raises:
+            ConfigError: 没有任何一路同时满足「已注册」与「被要求执行」。
+            RetrievalError: 所有被执行的路都失败了。异常在全部路都产出之后
+                抛出，调试页因此仍能看到每一路的失败情况。
+        """
+        requested = self._resolve_requested(top_k_by_source)
+
+        if len(requested) == 1:
+            source, top_k = next(iter(requested.items()))
+            started = perf_counter()
+            chunks = self._retrieve_one(source, query, top_k, tenant_id, expr)
+            yield source, chunks, round((perf_counter() - started) * 1000, 1)
+            return
+
+        failures: list[str] = []
+        with ThreadPoolExecutor(max_workers=len(requested)) as executor:
+            futures = {
+                executor.submit(
+                    self._retrieve_one_timed,
+                    source,
+                    query,
+                    top_k,
+                    tenant_id,
+                    expr,
+                ): source
+                for source, top_k in requested.items()
+            }
+            for future in as_completed(futures):
+                source = futures[future]
+                try:
+                    chunks, elapsed_ms = future.result()
+                except ShopkeeperBrainError as error:
+                    failures.append(f"{source}: {error}")
+                    logger.warning(
+                        "某一路召回失败，已降级继续",
+                        source=str(source),
+                        error=str(error),
+                    )
+                    chunks, elapsed_ms = [], 0.0
+                yield source, chunks, elapsed_ms
+        if len(failures) == len(requested):
+            raise RetrievalError(f"所有召回来源均失败：{failures}")
+
+    def _resolve_requested(
+        self,
+        top_k_by_source: Mapping[RecallSource, int],
+    ) -> dict[RecallSource, int]:
+        """筛出「已注册且数量为正」的路，并告警配置要求但尚未注册的路。"""
         requested = {
             source: top_k
             for source, top_k in top_k_by_source.items()
@@ -109,50 +196,24 @@ class RetrieverRegistry:
                 f"可用：{[str(source) for source in self._retrievers]}，"
                 f"要求：{[str(source) for source in top_k_by_source]}"
             )
+        return requested
 
-        if len(requested) == 1:
-            source, top_k = next(iter(requested.items()))
-            return {source: self._retrieve_one(source, query, top_k, tenant_id, expr)}
-
-        results = self._retrieve_parallel(requested, query, tenant_id, expr)
-        # 键按注册顺序返回，便于日志与报告稳定排序。
-        return {
-            source: results.get(source, [])
-            for source in self._retrievers
-            if source in requested
-        }
-
-    def _retrieve_parallel(
+    def _retrieve_one_timed(
         self,
-        requested: Mapping[RecallSource, int],
+        source: RecallSource,
         query: str,
+        top_k: int,
         tenant_id: str | None,
         expr: str | None,
-    ) -> dict[RecallSource, list[RetrievedChunk]]:
-        """并行执行多路召回。"""
-        results: dict[RecallSource, list[RetrievedChunk]] = {}
-        failures: list[str] = []
-        with ThreadPoolExecutor(max_workers=len(requested)) as executor:
-            futures = {
-                source: executor.submit(
-                    self._retrieve_one, source, query, top_k, tenant_id, expr
-                )
-                for source, top_k in requested.items()
-            }
-            for source, future in futures.items():
-                try:
-                    results[source] = future.result()
-                except ShopkeeperBrainError as error:
-                    failures.append(f"{source}: {error}")
-                    logger.warning(
-                        "某一路召回失败，已降级继续",
-                        source=str(source),
-                        error=str(error),
-                    )
-                    results[source] = []
-        if len(failures) == len(requested):
-            raise RetrievalError(f"所有召回来源均失败：{failures}")
-        return results
+    ) -> tuple[list[RetrievedChunk], float]:
+        """在工作线程里执行单路召回并计时。
+
+        计时必须放在线程内部：放在调用方只能测到「排队 + 执行」的总时间，
+        调试页会把它误读成该路召回本身的耗时。
+        """
+        started = perf_counter()
+        chunks = self._retrieve_one(source, query, top_k, tenant_id, expr)
+        return chunks, round((perf_counter() - started) * 1000, 1)
 
     def _retrieve_one(
         self,

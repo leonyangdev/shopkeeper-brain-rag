@@ -176,3 +176,98 @@ export type ChatPart =
       };
     }
   | { type: "data-retrieval-trace"; data: RetrievalTrace };
+
+/** 检索调试的阶段名。与后端 SSE 帧的 `stage` 字段一一对应。 */
+export type StageName = "query" | "recall" | "fusion" | "rerank" | "context" | "graph";
+
+export interface QueryStagePayload {
+  question: string;
+  retrieval_query: string;
+  applied_rewrite: boolean;
+  applied_hyde: boolean;
+}
+
+export interface RecallStagePayload {
+  source: string;
+  chunks: RetrievedChunk[];
+}
+
+export interface FusionStagePayload {
+  method: "single" | "rrf" | "interleave";
+  chunks: RetrievedChunk[];
+}
+
+export interface RerankStagePayload {
+  applied: boolean;
+  candidates: number;
+  chunks: RetrievedChunk[];
+}
+
+export interface ContextStagePayload {
+  chunks: RetrievedChunk[];
+}
+
+export interface GraphStagePayload {
+  paths: string[];
+}
+
+export interface AnswerPayload {
+  text: string;
+  status: string;
+  is_refused: boolean;
+  refused_reason: string;
+  trace_id: string;
+  citations: Citation[];
+}
+
+/**
+ * 检索调试流式接口的帧。
+ *
+ * 手写联合类型而不是 `any`：帧的 `type` 与 `stage` 是画布点亮的唯一依据，
+ * 后端改字段时 `npm run typecheck` 会直接报错，而不是等画布不亮才发现。
+ */
+export type TraceFrame =
+  | {
+      type: "start";
+      trace_id: string;
+      ablation: AblationSwitches;
+      config_fingerprint: string;
+    }
+  | { type: "stage"; stage: "query"; elapsed_ms: number; payload: QueryStagePayload }
+  | {
+      type: "stage";
+      stage: "recall";
+      elapsed_ms: number;
+      payload: RecallStagePayload;
+    }
+  | {
+      type: "stage";
+      stage: "fusion";
+      elapsed_ms: number;
+      payload: FusionStagePayload;
+    }
+  | {
+      type: "stage";
+      stage: "rerank";
+      elapsed_ms: number;
+      payload: RerankStagePayload;
+    }
+  | {
+      type: "stage";
+      stage: "context";
+      elapsed_ms: number;
+      payload: ContextStagePayload;
+    }
+  | { type: "stage"; stage: "graph"; elapsed_ms: number; payload: GraphStagePayload }
+  | { type: "answer-delta"; text: string }
+  | ({ type: "answer" } & AnswerPayload)
+  | {
+      type: "done";
+      trace_id: string;
+      question: string;
+      retrieval_query: string;
+      ranked_chunk_ids: string[];
+      context_count: number;
+      elapsed_ms: number;
+    }
+  | { type: "error"; message: string };

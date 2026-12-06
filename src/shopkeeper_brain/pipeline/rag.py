@@ -22,6 +22,7 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
+from time import perf_counter
 
 from shopkeeper_brain.core.ablation import AblationConfig
 from shopkeeper_brain.core.answer import Answer
@@ -94,6 +95,95 @@ class RetrievalCompleted:
 
 # 流式问答的事件联合。顺序即协议顺序：检索完成 → 若干文本增量 → 最终答案。
 RAGStreamEvent = RetrievalCompleted | AnswerTextDelta | AnswerFinished
+
+
+@dataclass(frozen=True)
+class QueryUnderstood:
+    """查询理解阶段完成事件。
+
+    调试页需要知道「改写/HyDE 到底有没有真的跑」—— 开关打开但实现缺失时
+    编排层会静默跳过，只看开关快照会误判。因此把实际生效情况放进事件。
+    """
+
+    question: str
+    retrieval_query: str
+    applied_rewrite: bool
+    applied_hyde: bool
+    elapsed_ms: float
+
+
+@dataclass(frozen=True)
+class RecallCompleted:
+    """单路召回完成事件。
+
+    按来源逐个产出而不是一次性给出全部：多路召回是并行的，谁先回来谁先
+    点亮，画布才能反映真实进度而不是伪造的顺序。
+    """
+
+    source: RecallSource
+    chunks: tuple[RetrievedChunk, ...]
+    elapsed_ms: float
+
+
+@dataclass(frozen=True)
+class FusionCompleted:
+    """融合阶段完成事件。
+
+    `method` 记录实际走的路径：`single` 单路直出、`rrf` 倒数排名融合、
+    `interleave` 关闭融合时的按名次交错降级。调试页据此解释「为什么没有
+    RRF 分数」。
+    """
+
+    method: str
+    chunks: tuple[RetrievedChunk, ...]
+    elapsed_ms: float
+
+
+@dataclass(frozen=True)
+class RerankCompleted:
+    """精排阶段完成事件。
+
+    `applied=False` 表示开关关闭、未注入实现或精排失败后降级为融合顺序，
+    此时 `chunks` 仍然是最终顺序，只是分数不是 cross-encoder 给的。
+    """
+
+    chunks: tuple[RetrievedChunk, ...]
+    candidates: int
+    applied: bool
+    elapsed_ms: float
+
+
+@dataclass(frozen=True)
+class ContextsBuilt:
+    """上下文截断完成事件：真正送进 Prompt 的那几条。"""
+
+    chunks: tuple[RetrievedChunk, ...]
+    elapsed_ms: float
+
+
+@dataclass(frozen=True)
+class GraphAugmented:
+    """图谱增强完成事件。阶段 2~4 的 `paths` 恒为空。"""
+
+    paths: tuple[GraphPath, ...]
+    elapsed_ms: float
+
+
+# 检索调试用的事件联合：阶段事件 + 收尾的完整状态。
+RetrievalTraceEvent = (
+    QueryUnderstood
+    | RecallCompleted
+    | FusionCompleted
+    | RerankCompleted
+    | ContextsBuilt
+    | GraphAugmented
+    | RetrievalCompleted
+)
+
+
+def _elapsed_ms(started: float) -> float:
+    """把 `perf_counter` 起点换算成毫秒，保留一位小数。"""
+    return round((perf_counter() - started) * 1000, 1)
 
 
 class RAGPipeline:
@@ -188,6 +278,9 @@ class RAGPipeline:
     def retrieve(self, question: str, *, trace_id: str = "") -> RAGState:
         """只执行检索链路，不调用 LLM。
 
+        实现上只是把 `stream_retrieve` 的事件流消费到底再取最终状态 ——
+        检索逻辑只保留一份，避免「调试链路」与「正式链路」跑出两套行为。
+
         Args:
             question: 用户问题。
             trace_id: 追踪 ID。省略时读取当前上下文。
@@ -199,21 +292,105 @@ class RAGPipeline:
             ConfigError: 开关组合不自洽，或没有可执行的召回来源。
             RetrievalError: 所有召回来源均失败。
         """
+        state: RAGState | None = None
+        for event in self.stream_retrieve(question, trace_id=trace_id):
+            if isinstance(event, RetrievalCompleted):
+                state = event.state
+        if state is None:
+            raise ShopkeeperBrainError("检索链路没有产出最终状态")
+        return state
+
+    def stream_retrieve(
+        self,
+        question: str,
+        *,
+        trace_id: str = "",
+    ) -> Iterator[RetrievalTraceEvent]:
+        """边执行检索边产出阶段事件。
+
+        为什么要拆成生成器：检索调试页要按真实进度点亮画布，并看到融合后、
+        精排后这些「中间态」。一次性返回最终状态做不到这两件事 —— 中间结果
+        在直线流程里会被下一步覆盖掉。
+
+        事件顺序固定为：`QueryUnderstood` → 若干 `RecallCompleted`（按完成
+        顺序）→ `FusionCompleted` → `RerankCompleted` → `ContextsBuilt` →
+        `GraphAugmented` → `RetrievalCompleted`。
+
+        Args:
+            question: 用户问题。
+            trace_id: 追踪 ID。省略时读取当前上下文。
+
+        Yields:
+            各阶段完成事件，最后是携带完整 `RAGState` 的收尾事件。
+
+        Raises:
+            ConfigError: 开关组合不自洽，或没有可执行的召回来源。
+            RetrievalError: 所有召回来源均失败。
+        """
         resolved_trace_id = trace_id or get_trace_id()
         self._ablation.ensure_valid()
+
+        started = perf_counter()
         retrieval_query = self._understand_query(question)
+        yield QueryUnderstood(
+            question=question,
+            retrieval_query=retrieval_query,
+            applied_rewrite=(
+                self._ablation.enable_query_rewrite and self._query_rewriter is not None
+            ),
+            applied_hyde=(
+                self._ablation.enable_hypothetical_document
+                and self._hypothetical_document_generator is not None
+            ),
+            elapsed_ms=_elapsed_ms(started),
+        )
+
         requested = self._requested_top_k()
-        recall = self._registry.retrieve_all(
+        recall: dict[RecallSource, list[RetrievedChunk]] = {}
+        for source, chunks, elapsed_ms in self._registry.retrieve_each(
             retrieval_query,
             requested,
             tenant_id=self._tenant_id,
+        ):
+            recall[source] = chunks
+            yield RecallCompleted(
+                source=source,
+                chunks=tuple(chunks),
+                elapsed_ms=elapsed_ms,
+            )
+        # 并行召回的完成顺序不固定，重排成注册顺序，保证日志、报告与前端
+        # 展示稳定（否则同一份数据每次运行的分路顺序都可能不同）。
+        recall = {
+            source: recall[source]
+            for source in self._registry.available_sources
+            if source in recall
+        }
+
+        started = perf_counter()
+        fused, method = self._fuse(recall)
+        yield FusionCompleted(
+            method=method,
+            chunks=tuple(fused),
+            elapsed_ms=_elapsed_ms(started),
         )
 
         # 精排始终用原始问题：查询改写/HyDE 是召回辅助，不应改变「用户到底
         # 在问什么」这一相关性判断基准。用 HyDE 文本精排还会把模型自己编的
         # 内容当成评判标准，放大幻觉。
-        ordered = self._order_contexts(recall, query=question)
+        started = perf_counter()
+        ordered, applied, candidates = self._rerank(fused, query=question)
+        yield RerankCompleted(
+            chunks=tuple(ordered),
+            candidates=candidates,
+            applied=applied,
+            elapsed_ms=_elapsed_ms(started),
+        )
+
+        started = perf_counter()
         contexts = ordered[: self._context_top_k]
+        yield ContextsBuilt(chunks=tuple(contexts), elapsed_ms=_elapsed_ms(started))
+
+        started = perf_counter()
         augmented = self._augment(question, contexts)
         graph_context = tuple(
             path
@@ -221,6 +398,8 @@ class RAGPipeline:
             if chunk.graph_paths
             for path in chunk.graph_paths
         )
+        yield GraphAugmented(paths=graph_context, elapsed_ms=_elapsed_ms(started))
+
         logger.info(
             "检索完成",
             question_length=len(question),
@@ -229,14 +408,58 @@ class RAGPipeline:
             graph_paths=len(graph_context),
             trace_id=resolved_trace_id,
         )
-        return RAGState(
-            trace_id=resolved_trace_id,
-            question=question,
-            retrieval_query=retrieval_query,
-            recall_results={source: tuple(items) for source, items in recall.items()},
-            ranked_chunk_ids=tuple(chunk.chunk_id for chunk in ordered),
-            contexts=tuple(augmented),
-            graph_context=graph_context,
+        yield RetrievalCompleted(
+            state=RAGState(
+                trace_id=resolved_trace_id,
+                question=question,
+                retrieval_query=retrieval_query,
+                recall_results={
+                    source: tuple(items) for source, items in recall.items()
+                },
+                ranked_chunk_ids=tuple(chunk.chunk_id for chunk in ordered),
+                contexts=tuple(augmented),
+                graph_context=graph_context,
+            )
+        )
+
+    def stream_trace(
+        self,
+        question: str,
+        *,
+        trace_id: str = "",
+        generate: bool = True,
+    ) -> Iterator[RetrievalTraceEvent | AnswerTextDelta | AnswerFinished]:
+        """检索阶段事件 + 可选的生成事件。
+
+        检索调试页要画出「生成」节点，但调试的核心仍是检索，因此生成做成
+        可选项：`generate=False` 时只产出检索阶段事件，零 LLM 成本。
+
+        Args:
+            question: 用户问题。
+            trace_id: 追踪 ID。
+            generate: 是否继续执行答案生成。
+
+        Yields:
+            检索阶段事件；`generate=True` 时追加文本增量与最终答案事件。
+
+        Raises:
+            ConfigError: `generate=True` 但未注入生成器。
+        """
+        state: RAGState | None = None
+        for event in self.stream_retrieve(question, trace_id=trace_id):
+            if isinstance(event, RetrievalCompleted):
+                state = event.state
+            yield event
+        if not generate:
+            return
+        if self._generator is None:
+            raise ConfigError("未注入 AnswerGenerator，无法执行生成步骤")
+        if state is None:
+            raise ShopkeeperBrainError("检索链路没有产出最终状态")
+        yield from self._generator.stream_generate(
+            question,
+            list(state.contexts),
+            trace_id=state.trace_id,
         )
 
     def ask(self, question: str, *, trace_id: str = "") -> RAGState:
@@ -273,6 +496,8 @@ class RAGPipeline:
 
         事件顺序固定为：`RetrievalCompleted` → 若干 `AnswerTextDelta` →
         `AnswerFinished`。API 层据此先推送检索过程，再逐段推送答案。
+        中间阶段事件在这里被丢弃 —— 聊天页只需要「检索完成」这一个信号，
+        逐阶段明细留给检索调试接口。
 
         为什么检索不在异步事件循环里直接跑：BGE-M3 编码与 Milvus 检索都是
         同步阻塞调用，直接放在 async 函数里会卡住整个事件循环，其他请求
@@ -289,15 +514,9 @@ class RAGPipeline:
             ConfigError: 未注入生成器。
             GenerationError: LLM 调用失败。
         """
-        state = self.retrieve(question, trace_id=trace_id)
-        yield RetrievalCompleted(state=state)
-        if self._generator is None:
-            raise ConfigError("未注入 AnswerGenerator，无法执行生成步骤")
-        yield from self._generator.stream_generate(
-            question,
-            list(state.contexts),
-            trace_id=state.trace_id,
-        )
+        for event in self.stream_trace(question, trace_id=trace_id):
+            if isinstance(event, (RetrievalCompleted, AnswerTextDelta, AnswerFinished)):
+                yield event
 
     def _understand_query(self, question: str) -> str:
         """按开关执行查询理解，返回实际用于召回的查询文本。
@@ -338,13 +557,11 @@ class RAGPipeline:
             requested[source] = self._top_k_by_source.get(source, 30)
         return requested
 
-    def _order_contexts(
+    def _fuse(
         self,
         recall: dict[RecallSource, list[RetrievedChunk]],
-        *,
-        query: str,
-    ) -> list[RetrievedChunk]:
-        """把多路结果整理成一份候选列表，并按开关决定是否精排。
+    ) -> tuple[list[RetrievedChunk], str]:
+        """把多路结果整理成一份候选列表，返回（候选, 实际使用的方法）。
 
         单路时保持召回顺序。多路且关闭融合时走降级路径：按名次交错拼接
         （dense#1、sparse#1、dense#2、sparse#2……），并去重。
@@ -355,35 +572,53 @@ class RAGPipeline:
         而不是「稀疏召回有没有用」。归一化分数排序又已经是一种融合，
         会让 C 组的 RRF 失去对照。交错拼接不引入任何分数假设，是最纯粹的
         「多路结果都在场，但还没做融合」基线。
+
+        方法名会随阶段事件发给调试页，前端据此解释「为什么这一段没有 RRF
+        分数」，而不是让使用者猜。
         """
         if len(recall) <= 1:
-            ordered = [chunk for items in recall.values() for chunk in items]
-        elif self._ablation.enable_fusion and self._fusion is not None:
-            ordered = self._fusion.fuse(recall, top_k=self._fusion_top_k)
-        else:
-            if self._ablation.enable_fusion:
-                logger.warning(
-                    "开关要求融合，但未注入融合实现，降级为按名次交错拼接",
-                    sources=[str(source) for source in recall],
-                )
-            ordered = self._interleave_by_rank(recall)
+            return [chunk for items in recall.values() for chunk in items], "single"
+        if self._ablation.enable_fusion and self._fusion is not None:
+            return self._fusion.fuse(recall, top_k=self._fusion_top_k), "rrf"
+        if self._ablation.enable_fusion:
+            logger.warning(
+                "开关要求融合，但未注入融合实现，降级为按名次交错拼接",
+                sources=[str(source) for source in recall],
+            )
+        return self._interleave_by_rank(recall), "interleave"
 
+    def _rerank(
+        self,
+        ordered: list[RetrievedChunk],
+        *,
+        query: str,
+    ) -> tuple[list[RetrievedChunk], bool, int]:
+        """按开关决定是否精排。
+
+        Returns:
+            （最终顺序, 精排是否真正生效, 送进精排的候选数）。开关关闭或
+            精排失败降级时第二个元素为 False，调试页据此把节点标成「降级」。
+        """
         if not self._ablation.enable_rerank:
-            return ordered
+            return ordered, False, 0
         if self._reranker is None:
             logger.warning("开关要求精排，但未注入精排实现，保持融合顺序")
-            return ordered
+            return ordered, False, 0
         if len(ordered) <= 1:
             # 只有一条候选时重排没有意义，但精排模型的输出截断仍应生效，
             # 否则评测深度与生成上下文会随召回数量漂移。
-            return ordered[: self._rerank_output_top_k]
+            return ordered[: self._rerank_output_top_k], True, len(ordered)
 
         candidates = ordered[: self._rerank_candidate_top_k]
         try:
-            return self._reranker.rerank(
-                query,
-                candidates,
-                top_k=self._rerank_output_top_k,
+            return (
+                self._reranker.rerank(
+                    query,
+                    candidates,
+                    top_k=self._rerank_output_top_k,
+                ),
+                True,
+                len(candidates),
             )
         except ShopkeeperBrainError as error:
             # 精排是增强而非依赖。模型加载失败或推理异常时，保留融合顺序
@@ -393,7 +628,7 @@ class RAGPipeline:
                 error=str(error),
                 candidates=len(candidates),
             )
-            return candidates[: self._rerank_output_top_k]
+            return candidates[: self._rerank_output_top_k], False, len(candidates)
 
     @staticmethod
     def _interleave_by_rank(

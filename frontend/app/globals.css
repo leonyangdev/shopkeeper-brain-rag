@@ -99,3 +99,18 @@ body {
   animation: caret-blink 1.1s infinite;
   color: var(--muted-foreground);
 }
+
+/*
+ * React Flow 自带主题偏深色，与全站的中性色不搭。
+ * 只覆盖实际用到的变量（背景、连线、控制条），不引入它的暗色主题文件。
+ */
+.react-flow {
+  --xy-background-color: var(--background);
+  --xy-edge-stroke-default: color-mix(in oklch, var(--foreground) 22%, transparent);
+  --xy-edge-stroke-selected-default: var(--foreground);
+  --xy-connectionline-stroke-default: var(--foreground);
+  --xy-controls-button-background-color-default: var(--card);
+  --xy-controls-button-background-color-hover-default: var(--muted);
+  --xy-controls-button-color-default: var(--foreground);
+  --xy-controls-button-border-default: 1px solid var(--border);
+}

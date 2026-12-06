@@ -15,6 +15,7 @@
 from time import perf_counter
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 
 from shopkeeper_brain.api.deps import ApiContainer, get_container, resolve_ablation
 from shopkeeper_brain.api.errors import ok
@@ -23,13 +24,23 @@ from shopkeeper_brain.api.schemas import (
     ErrorResponse,
     RetrieveData,
     RetrieveRequest,
+    RetrieveStreamRequest,
 )
 from shopkeeper_brain.api.serializers import chunk_to_data
+from shopkeeper_brain.api.stream.trace import retrieval_trace_stream
 from shopkeeper_brain.utils.logging import get_logger, get_trace_id
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/retrieve", tags=["检索调试"])
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive",
+    # nginx 看到这个头会关闭自身缓冲；没有它，阶段事件会被攒成整段才下发，
+    # 画布就失去了「逐步点亮」的意义。
+    "X-Accel-Buffering": "no",
+}
 
 
 @router.post(
@@ -83,3 +94,50 @@ def retrieve(
         trace_id=get_trace_id(),
     )
     return ok(data.model_dump())
+
+
+@router.post(
+    "/stream",
+    summary="检索调试（流式阶段事件）",
+    description=(
+        "与 `/retrieve` 执行同一条检索链路，但每完成一个阶段就推送一帧 SSE："
+        "查询理解 → 各路召回（按完成顺序）→ 融合 → 精排 → 上下文 → 图谱增强 → "
+        "完成；`generate=true` 时继续推送答案增量与最终答案。"
+        "调试页据此按真实进度点亮画布节点，并能看到融合后、精排后的中间结果。"
+    ),
+    responses={
+        400: {"model": ErrorResponse, "description": "查询为空或开关组合非法"},
+        502: {"model": ErrorResponse, "description": "召回或精排失败"},
+        503: {"model": ErrorResponse, "description": "向量库不可用"},
+    },
+)
+async def retrieve_stream(
+    payload: RetrieveStreamRequest,
+    container: ApiContainer = Depends(get_container),
+) -> StreamingResponse:
+    """执行检索并按阶段流式返回事件。"""
+    ablation = resolve_ablation(container.settings, payload.ablation)
+    pipeline = container.build_rag_pipeline(ablation, top_k=payload.top_k)
+    trace_id = get_trace_id()
+    logger.info(
+        "检索调试流式开始",
+        question_length=len(payload.query),
+        generate=payload.generate,
+        config_fingerprint=ablation.fingerprint(),
+        trace_id=trace_id,
+    )
+    events = pipeline.stream_trace(
+        payload.query,
+        trace_id=trace_id,
+        generate=payload.generate,
+    )
+    return StreamingResponse(
+        retrieval_trace_stream(
+            events,
+            trace_id=trace_id,
+            ablation=ablation.as_dict(),
+            config_fingerprint=ablation.fingerprint(),
+        ),
+        media_type="text/event-stream",
+        headers=_SSE_HEADERS,
+    )

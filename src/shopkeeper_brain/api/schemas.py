@@ -206,6 +206,16 @@ class RetrieveRequest(BaseModel):
     ablation: AblationOverrides | None = None
 
 
+class RetrieveStreamRequest(RetrieveRequest):
+    """检索调试（流式阶段事件）请求。
+
+    `generate` 决定是否在检索之后继续调用生成模型。调试页默认打开它以画出
+    完整的链路；关掉后只跑检索，零 LLM 成本。
+    """
+
+    generate: bool = True
+
+
 class RetrieveData(BaseModel):
     """检索全过程。
 
