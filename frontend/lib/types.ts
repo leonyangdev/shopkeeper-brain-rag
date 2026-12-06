@@ -1,0 +1,178 @@
+/**
+ * 与后端契约对应的 TypeScript 类型。
+ *
+ * 这里刻意手写而不是从 OpenAPI 自动生成：阶段 4 的接口数量很少，
+ * 手写类型能顺便当作「前端到底依赖哪些字段」的清单；若后端改了字段，
+ * `npm run typecheck` 会直接报错。
+ */
+
+export interface ApiEnvelope<T> {
+  code: string;
+  message: string;
+  data: T;
+  trace_id: string;
+}
+
+export interface ErrorPayload {
+  code: string;
+  message: string;
+  trace_id: string;
+}
+
+export interface HealthComponent {
+  status: string;
+  detail: string;
+}
+
+export interface HealthData {
+  status: string;
+  components: Record<string, HealthComponent>;
+  config_fingerprint: string;
+  ablation: AblationSwitches;
+  trace_id: string;
+}
+
+export interface Citation {
+  index: number;
+  chunk_id: string;
+  file_name: string;
+  page_no: number;
+  heading_path: string;
+  snippet: string;
+}
+
+export interface RetrievedChunk {
+  chunk_id: string;
+  doc_id: string;
+  text: string;
+  score: number;
+  source: string;
+  rank: number;
+  file_name: string;
+  page_no: number;
+  heading_path: string;
+  section_type: string;
+  char_count: number;
+  entity_ids: string[];
+  graph_paths: string[];
+}
+
+export interface RetrievalTrace {
+  trace_id: string;
+  question: string;
+  retrieval_query: string;
+  recall: Record<string, RetrievedChunk[]>;
+  ranked_chunk_ids: string[];
+  contexts: RetrievedChunk[];
+  context_count: number;
+  graph_paths: string[];
+}
+
+export interface RetrieveData extends RetrievalTrace {
+  ablation: AblationSwitches;
+  config_fingerprint: string;
+  elapsed_ms: number;
+}
+
+export type DocumentStatus =
+  | "active"
+  | "indexing"
+  | "queued"
+  | "failed"
+  | "inactive";
+
+export interface DocumentItem {
+  doc_id: string;
+  file_names: string[];
+  product_models: string[];
+  brand: string;
+  doc_type: string;
+  status: DocumentStatus;
+  chunk_count: number;
+  job_id: string | null;
+  message: string;
+}
+
+export interface DocumentListData {
+  items: DocumentItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface DocumentDetailData {
+  item: DocumentItem;
+}
+
+export interface UploadData {
+  doc_id: string;
+  job_id: string;
+  file_names: string[];
+  status: string;
+  message: string;
+}
+
+export interface DeleteDocumentData {
+  doc_id: string;
+  deleted_chunks: number;
+}
+
+export interface AblationSwitches {
+  enable_query_rewrite: boolean;
+  enable_hypothetical_document: boolean;
+  enable_dense_recall: boolean;
+  enable_sparse_recall: boolean;
+  enable_graph_recall: boolean;
+  enable_fusion: boolean;
+  enable_rerank: boolean;
+  enable_self_correction: boolean;
+}
+
+/** 开关的中文名，调试页与说明文档共用。 */
+export const ABLATION_LABELS: Record<keyof AblationSwitches, string> = {
+  enable_query_rewrite: "查询改写",
+  enable_hypothetical_document: "HyDE 假设文档",
+  enable_dense_recall: "稠密召回",
+  enable_sparse_recall: "稀疏召回",
+  enable_graph_recall: "图谱召回（阶段 5）",
+  enable_fusion: "RRF 融合",
+  enable_rerank: "BGE 精排",
+  enable_self_correction: "自修正（阶段 6）",
+};
+
+export const DEFAULT_ABLATION: AblationSwitches = {
+  enable_query_rewrite: false,
+  enable_hypothetical_document: false,
+  enable_dense_recall: true,
+  enable_sparse_recall: true,
+  enable_graph_recall: false,
+  enable_fusion: true,
+  enable_rerank: true,
+  enable_self_correction: false,
+};
+
+/** 聊天数据部件。AI SDK 会把它们放进 message.parts。 */
+export type ChatPart =
+  | { type: "text"; text: string }
+  | { type: "reasoning"; text: string }
+  | {
+      type: "data-citations";
+      data: {
+        citations: Citation[];
+        status: string;
+        is_refused: boolean;
+        trace_id: string;
+      };
+    }
+  | {
+      type: "data-answer";
+      data: {
+        text: string;
+        status: string;
+        is_refused: boolean;
+        refused_reason: string;
+        trace_id: string;
+        citations: Citation[];
+      };
+    }
+  | { type: "data-retrieval-trace"; data: RetrievalTrace };
