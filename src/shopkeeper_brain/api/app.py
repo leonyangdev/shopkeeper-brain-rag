@@ -22,7 +22,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from shopkeeper_brain.api.deps import ApiContainer
 from shopkeeper_brain.api.errors import register_exception_handlers
 from shopkeeper_brain.api.middleware import RequestLogMiddleware
-from shopkeeper_brain.api.routers import chat, documents, health, retrieve
+from shopkeeper_brain.api.routers import (
+    chat,
+    conversations,
+    documents,
+    health,
+    retrieve,
+)
 from shopkeeper_brain.config.settings import Settings, get_settings
 from shopkeeper_brain.utils.logging import configure_logging, get_logger
 
@@ -44,6 +50,10 @@ OPENAPI_TAGS = [
     {
         "name": "检索调试",
         "description": "查看各路召回、融合与精排全过程，支持实时切换消融开关。",
+    },
+    {
+        "name": "对话记录",
+        "description": "对话会话与消息的持久化读写，供侧边栏历史列表使用。",
     },
 ]
 
@@ -114,6 +124,7 @@ def create_app(
     app.include_router(documents.router, prefix="/api/v1")
     app.include_router(chat.router, prefix="/api/v1")
     app.include_router(retrieve.router, prefix="/api/v1")
+    app.include_router(conversations.router, prefix="/api/v1")
     return app
 
 

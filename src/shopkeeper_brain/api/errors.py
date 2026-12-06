@@ -25,6 +25,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from shopkeeper_brain.exceptions import (
     ConfigError,
+    ConversationError,
     EmbeddingError,
     EvaluationError,
     GenerationError,
@@ -46,6 +47,7 @@ _ERROR_MAPPING: dict[type[ShopkeeperBrainError], tuple[int, str]] = {
     ParsingError: (422, "PARSING_ERROR"),
     EmbeddingError: (503, "EMBEDDING_ERROR"),
     StorageError: (503, "STORAGE_ERROR"),
+    ConversationError: (503, "CONVERSATION_STORE_UNAVAILABLE"),
     RetrievalError: (502, "RETRIEVAL_ERROR"),
     RerankError: (502, "RERANK_ERROR"),
     GenerationError: (502, "GENERATION_ERROR"),

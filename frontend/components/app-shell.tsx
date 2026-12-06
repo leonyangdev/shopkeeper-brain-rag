@@ -4,9 +4,9 @@ import {
   ExternalLink,
   FileText,
   Menu,
-  MessagesSquare,
   SlidersHorizontal,
   SquarePen,
+  Trash2,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -14,17 +14,27 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { API_BASE } from "@/lib/api";
-import { NEW_CHAT_EVENT } from "@/lib/events";
+import {
+  createConversation,
+  deleteConversation,
+  loadConversations,
+  setActiveConversation,
+  useConversations,
+} from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 
-const NAV_ITEMS = [
-  { href: "/", label: "对话", icon: MessagesSquare },
+const WORKSPACE_ITEMS = [
   { href: "/documents", label: "文档管理", icon: FileText },
   { href: "/debug", label: "检索调试", icon: SlidersHorizontal },
 ];
 
 /**
  * 全站外壳，布局向 ChatGPT 靠拢：左侧固定侧边栏 + 右侧内容区。
+ *
+ * 侧边栏从上到下分三段：新对话 → 工作区（文档管理、检索调试）→ 对话记录。
+ * 工作区放在历史列表上方而不是底部：它们是两类功能（工具 vs 内容），
+ * 放在上方能保证历史列表占据侧边栏的视觉主体，与 ChatGPT「工具在上、
+ * 会话在下」的结构一致；底部只留 API 文档与模型信息这类低频入口。
  *
  * 移动端侧边栏变成抽屉，避免在窄屏上挤压对话内容；桌面端直接参与
  * flex 布局，内容区用 min-w-0 防止长引用把页面撑宽。
@@ -33,6 +43,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { items, activeId, loading, error } = useConversations();
+
+  // 列表来自后端，进入任意页面都先拉一次；并发调用在 store 内已合并。
+  useEffect(() => {
+    void loadConversations();
+  }, []);
 
   // 路由变化后自动收起抽屉，否则移动端点完导航会停在半屏遮罩上。
   useEffect(() => {
@@ -40,8 +56,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   const startNewChat = () => {
-    // 已经位于对话页时，路由不会重新挂载，靠事件清空 useChat 的消息状态。
-    window.dispatchEvent(new Event(NEW_CHAT_EVENT));
+    setSidebarOpen(false);
+    void createConversation()
+      .then(() => {
+        if (pathname !== "/") router.push("/");
+      })
+      .catch(() => {
+        // 失败时 store 已写入 error 文案，侧边栏会展示；这里只保证不跳页。
+      });
+  };
+
+  const openConversation = (id: string) => {
+    setActiveConversation(id);
     setSidebarOpen(false);
     if (pathname !== "/") router.push("/");
   };
@@ -95,34 +121,81 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <nav className="mt-5 flex-1 space-y-1 overflow-y-auto px-3">
-          <p className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
-            工作区
-          </p>
-          {NAV_ITEMS.map((item) => {
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors",
-                  active
-                    ? "bg-black/[0.06] font-medium text-foreground"
-                    : "text-muted-foreground hover:bg-black/[0.04] hover:text-foreground",
-                )}
-              >
-                <Icon className="size-4" />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
+        <div className="scrollbar-thin mt-4 flex-1 space-y-4 overflow-y-auto px-3 pb-3">
+          <div className="space-y-1">
+            <p className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
+              工作区
+            </p>
+            {WORKSPACE_ITEMS.map((item) => {
+              const active = pathname.startsWith(item.href);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors",
+                    active
+                      ? "bg-black/[0.06] font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-black/[0.04] hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-4" />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1">
+            <p className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
+              对话记录
+            </p>
+            {loading && items.length === 0 ? (
+              <p className="px-2.5 py-2 text-xs text-muted-foreground">加载中…</p>
+            ) : items.length === 0 ? (
+              <p className="px-2.5 py-2 text-xs text-muted-foreground">
+                还没有对话
+              </p>
+            ) : (
+              items.map((conversation) => {
+                const title = conversation.title || "新对话";
+                const active = conversation.id === activeId && pathname === "/";
+                return (
+                  <div key={conversation.id} className="group relative">
+                    <button
+                      type="button"
+                      onClick={() => openConversation(conversation.id)}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "flex h-9 w-full items-center rounded-lg px-2.5 pr-8 text-left text-sm transition-colors",
+                        active
+                          ? "bg-black/[0.06] font-medium text-foreground"
+                          : "text-muted-foreground hover:bg-black/[0.04] hover:text-foreground",
+                      )}
+                    >
+                      <span className="truncate">{title}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除对话：${title}`}
+                      onClick={() => deleteConversation(conversation.id)}
+                      className="absolute top-1/2 right-1 hidden size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors group-hover:flex hover:bg-black/[0.06] hover:text-rose-600"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+            {error && (
+              <p className="px-2.5 py-1 text-[11px] leading-5 text-rose-600">
+                {error}
+              </p>
+            )}
+          </div>
+        </div>
 
         <div className="border-t border-border p-3">
           <a
@@ -167,8 +240,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function currentPageLabel(pathname: string): string {
-  const item = NAV_ITEMS.find(({ href }) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href),
-  );
-  return item?.label ?? "掌柜智库";
+  const item = WORKSPACE_ITEMS.find(({ href }) => pathname.startsWith(href));
+  return item?.label ?? "对话";
 }

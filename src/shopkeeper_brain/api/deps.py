@@ -27,6 +27,8 @@ from shopkeeper_brain.api.document_service import DocumentService
 from shopkeeper_brain.api.schemas import AblationOverrides
 from shopkeeper_brain.chunking.factory import build_chunker
 from shopkeeper_brain.config.settings import Settings, get_settings
+from shopkeeper_brain.conversation.base import BaseConversationStore
+from shopkeeper_brain.conversation.factory import build_conversation_store
 from shopkeeper_brain.core.ablation import AblationConfig
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.embedding.base import BaseEmbedder
@@ -114,6 +116,7 @@ class ApiContainer:
         self._parser: BaseDocumentParser | None = None
         self._indexing_pipeline: IndexingPipeline | None = None
         self._document_service: DocumentService | None = None
+        self._conversation_store: BaseConversationStore | None = None
 
     @property
     def settings(self) -> Settings:
@@ -218,6 +221,17 @@ class ApiContainer:
             )
         return self._document_service
 
+    @property
+    def conversation_store(self) -> BaseConversationStore:
+        """对话记录存储单例。首次访问时才连接 PostgreSQL 并建表。
+
+        惰性构造的意义：Postgres 没起时 `/docs`、问答、检索调试都还能用，
+        只有对话记录相关接口报错。
+        """
+        if self._conversation_store is None:
+            self._conversation_store = build_conversation_store(self._settings)
+        return self._conversation_store
+
     def build_rag_pipeline(
         self,
         ablation: AblationConfig | None = None,
@@ -286,6 +300,8 @@ class ApiContainer:
         """释放容器持有的资源。应用关闭时调用。"""
         if self._document_service is not None:
             self._document_service.close()
+        if self._conversation_store is not None:
+            self._conversation_store.close()
         logger.info("API 容器已关闭")
 
 

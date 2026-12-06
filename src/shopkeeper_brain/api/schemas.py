@@ -14,6 +14,7 @@
   若用默认 False，前端没勾选的开关会意外把服务端配置关掉。
 """
 
+from datetime import datetime
 from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, Field
@@ -143,6 +144,67 @@ class DeleteDocumentData(BaseModel):
 
     doc_id: str
     deleted_chunks: int
+
+
+class ConversationItem(BaseModel):
+    """对话列表项。不含消息正文，避免列表接口把整段历史都拖下来。"""
+
+    id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    message_count: int
+
+
+class ConversationListData(BaseModel):
+    """对话列表。"""
+
+    items: list[ConversationItem]
+
+
+class ConversationMessage(BaseModel):
+    """一条消息。
+
+    `id` 沿用前端生成的消息 ID，`parts` 是 AI SDK 的部件数组原样返回 ——
+    前端可以直接塞回 `useChat` 的 `messages`，不需要再做一次协议转换。
+    """
+
+    id: str
+    role: str
+    parts: list[dict[str, Any]]
+
+
+class ConversationDetailData(BaseModel):
+    """对话详情。"""
+
+    id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    messages: list[ConversationMessage]
+
+
+class CreateConversationData(BaseModel):
+    """新建对话的返回。"""
+
+    conversation_id: str
+
+
+class ReplaceMessagesRequest(BaseModel):
+    """整份替换对话消息。
+
+    前端持有完整消息数组，一轮结束后整体回写；后端不需要知道「哪条是新增」。
+    """
+
+    messages: list[ConversationMessage] = Field(max_length=500)
+
+
+class ReplaceMessagesData(BaseModel):
+    """保存结果。"""
+
+    conversation_id: str
+    title: str
+    message_count: int
 
 
 class ChatMessageIn(BaseModel):

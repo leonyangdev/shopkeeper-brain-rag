@@ -12,10 +12,14 @@
 import type {
   AblationSwitches,
   ApiEnvelope,
+  ConversationDetailData,
+  ConversationListData,
+  CreateConversationData,
   DeleteDocumentData,
   DocumentDetailData,
   DocumentListData,
   HealthData,
+  ReplaceMessagesData,
   RetrieveData,
   UploadData,
 } from "@/lib/types";
@@ -159,4 +163,55 @@ export function describeError(error: unknown): string {
   }
   if (error instanceof Error) return error.message;
   return "未知错误";
+}
+
+export async function listConversations(): Promise<ConversationListData> {
+  return request<ConversationListData>("/api/v1/conversations");
+}
+
+export async function createConversation(): Promise<CreateConversationData> {
+  return request<CreateConversationData>("/api/v1/conversations", {
+    method: "POST",
+  });
+}
+
+export async function getConversation(
+  conversationId: string,
+): Promise<ConversationDetailData> {
+  return request<ConversationDetailData>(
+    `/api/v1/conversations/${encodeURIComponent(conversationId)}`,
+  );
+}
+
+/**
+ * 整份回写对话消息。
+ *
+ * 后端语义是「替换」而不是「追加」：前端持有完整消息数组，一轮结束后
+ * 整体提交，重试不会产生重复消息。
+ */
+export async function replaceMessages(
+  conversationId: string,
+  messages: Array<{
+    id: string;
+    role: string;
+    parts: Array<Record<string, unknown>>;
+  }>,
+): Promise<ReplaceMessagesData> {
+  return request<ReplaceMessagesData>(
+    `/api/v1/conversations/${encodeURIComponent(conversationId)}/messages`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages }),
+    },
+  );
+}
+
+export async function deleteConversation(
+  conversationId: string,
+): Promise<{ conversation_id: string; deleted: boolean }> {
+  return request<{ conversation_id: string; deleted: boolean }>(
+    `/api/v1/conversations/${encodeURIComponent(conversationId)}`,
+    { method: "DELETE" },
+  );
 }

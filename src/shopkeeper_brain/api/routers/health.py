@@ -51,6 +51,20 @@ def health(container: ApiContainer = Depends(get_container)) -> HealthData:
             detail=f"连接或查询失败：{error}",
         )
 
+    # 构造 store 本身就会连库并建表，因此连接失败可能在取属性时抛出，
+    # 必须和 ping 一起兜住 —— 健康检查不能因为依赖挂了而自己 500。
+    try:
+        postgres_ok = container.conversation_store.ping()
+        components["postgres"] = HealthComponent(
+            status="ok" if postgres_ok else "error",
+            detail="对话记录库连接正常" if postgres_ok else "连接失败",
+        )
+    except Exception as error:
+        components["postgres"] = HealthComponent(
+            status="error",
+            detail=f"连接失败：{error}",
+        )
+
     embedding_snapshot = find_local_snapshot(
         settings.embedding_model,
         settings.hf_home,

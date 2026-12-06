@@ -82,6 +82,15 @@ class Settings(BaseSettings):
     milvus_uri: str = "http://localhost:19530"
     milvus_collection: str = "shopkeeper_brain_chunks"
 
+    # ── 对话记录（PostgreSQL） ──
+    # 用 SQLAlchemy 的 URL 形式而不是裸 libpq 连接串：ORM 引擎、连接池、
+    # 方言都由它解析，换驱动（psycopg → asyncpg）只改这一行。
+    postgres_dsn: str = (
+        "postgresql+psycopg://shopkeeper:shopkeeper@localhost:5432/shopkeeper"
+    )
+    # 打开后会把每条 SQL 打到日志里，排查 ORM 行为时很有用，平时关闭避免噪声。
+    postgres_echo: bool = False
+
     # ── 语料与解析 ──
     raw_docs_dir: Path = Path("data/raw")
     parsed_dir: Path = Path("data/parsed")

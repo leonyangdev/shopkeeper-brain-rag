@@ -133,6 +133,36 @@ services:
     networks:
       - infra
 
+  postgres:
+    container_name: shopkeeper-brain-postgres
+    # 对话记录的关系型数据库。锁 16 而不是 latest：PostgreSQL 大版本升级需要
+    # pg_upgrade，镜像一升本地数据就可能起不来，锁死版本最省心。
+    image: postgres:16-alpine
+    environment:
+      # 仅用于本地开发。生产环境必须改成强口令并通过密钥管理注入。
+      POSTGRES_USER: ${POSTGRES_USER:-shopkeeper}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shopkeeper}
+      POSTGRES_DB: ${POSTGRES_DB:-shopkeeper}
+    ports:
+      # 5432 是 PostgreSQL 默认端口，psycopg 通过它连接
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # pg_isready 只探连接与恢复状态，不会因为慢查询而误报
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-shopkeeper} -d ${POSTGRES_DB:-shopkeeper}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - infra
+
   docs:
     container_name: shopkeeper-brain-docs
     build:
@@ -162,6 +192,7 @@ volumes:
   etcd-data:
   minio-data:
   milvus-data:
+  postgres-data:
   docs-node_modules:
 
 networks:

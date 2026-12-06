@@ -1,7 +1,7 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport } from "ai";
+import { DefaultChatTransport, type UIMessage } from "ai";
 import { AlertCircle, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -16,9 +16,13 @@ import {
   Suggestion,
   type SuggestionItem,
 } from "@/components/ai-elements/suggestion";
-import { API_BASE } from "@/lib/api";
-import { NEW_CHAT_EVENT } from "@/lib/events";
-import type { ChatPart } from "@/lib/types";
+import { API_BASE, describeError, getConversation } from "@/lib/api";
+import {
+  ensureConversation,
+  saveMessages,
+  useConversations,
+} from "@/lib/conversations";
+import type { ChatPart, ConversationDetailData } from "@/lib/types";
 
 const SUGGESTIONS: SuggestionItem[] = [
   {
@@ -40,21 +44,101 @@ const SUGGESTIONS: SuggestionItem[] = [
 ];
 
 export default function ChatPage() {
+  const { activeId } = useConversations();
+  const [detail, setDetail] = useState<ConversationDetailData | null>(null);
+  const [loadError, setLoadError] = useState("");
+
+  // 首次进入、或把会话全部删光时补一条空对话，保证输入框随时可用。
+  useEffect(() => {
+    if (!activeId) {
+      void ensureConversation().catch((cause) =>
+        setLoadError(describeError(cause)),
+      );
+    }
+  }, [activeId]);
+
+  // 列表接口只返回摘要，消息要按会话单独取。切换会话时先清空，
+  // 避免新会话短暂显示上一条会话的消息。
+  useEffect(() => {
+    if (!activeId) return;
+    let cancelled = false;
+    setDetail(null);
+    getConversation(activeId)
+      .then((data) => {
+        if (!cancelled) setDetail(data);
+      })
+      .catch((cause) => {
+        if (!cancelled) setLoadError(describeError(cause));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId]);
+
+  if (loadError) {
+    return (
+      <div className="mx-auto mt-10 w-full max-w-3xl px-6">
+        <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!activeId || !detail) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <Loader label="正在加载对话…" />
+      </div>
+    );
+  }
+
+  // key 让切换会话时 useChat 重新初始化，否则旧消息会残留。
+  return (
+    <ChatSession
+      key={activeId}
+      conversationId={activeId}
+      initialMessages={detail.messages as unknown as UIMessage[]}
+    />
+  );
+}
+
+function ChatSession({
+  conversationId,
+  initialMessages,
+}: {
+  conversationId: string;
+  initialMessages: UIMessage[];
+}) {
   const [input, setInput] = useState("");
+  const [saveError, setSaveError] = useState("");
   const transport = useMemo(
     () => new DefaultChatTransport({ api: `${API_BASE}/api/v1/chat` }),
     [],
   );
-  const { messages, sendMessage, status, stop, error, setMessages } = useChat({
+  const { messages, sendMessage, status, stop, error } = useChat({
+    id: conversationId,
+    messages: initialMessages,
     transport,
   });
 
-  // 侧边栏的「新对话」通过自定义事件清空消息，避免为这一处交互引入全局状态。
+  // 流式期间每个增量都写一次库没有意义，等 400ms 静默后再整份回写。
+  // 保存失败只提示，不影响已经显示在界面上的问答。
   useEffect(() => {
-    const reset = () => setMessages([]);
-    window.addEventListener(NEW_CHAT_EVENT, reset);
-    return () => window.removeEventListener(NEW_CHAT_EVENT, reset);
-  }, [setMessages]);
+    if (messages.length === 0) return;
+    const timer = setTimeout(() => {
+      void saveMessages(
+        conversationId,
+        messages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          parts: message.parts as unknown as Array<Record<string, unknown>>,
+        })),
+      ).then(setSaveError);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [conversationId, messages]);
 
   const busy = status === "streaming" || status === "submitted";
   const lastMessageId = messages[messages.length - 1]?.id;
@@ -105,6 +189,12 @@ export default function ChatPage() {
             {error.message}
           </div>
         </div>
+      )}
+
+      {saveError && (
+        <p className="mx-auto w-full max-w-3xl px-4 text-[11px] text-amber-700 sm:px-6">
+          {saveError}（问答仍可继续，刷新后这一轮可能不在历史里）
+        </p>
       )}
 
       <div className="shrink-0 bg-gradient-to-t from-background via-background to-transparent px-4 pb-3 pt-2 sm:px-6">

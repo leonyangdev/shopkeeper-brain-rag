@@ -48,6 +48,15 @@ class RetrievalError(ShopkeeperBrainError):
     """检索阶段错误。"""
 
 
+class ConversationError(ShopkeeperBrainError):
+    """对话记录存储错误（PostgreSQL 连接、建表、读写失败）。
+
+    单独一类而不是复用 `StorageError`：向量库挂了检索就不可用，是致命依赖；
+    对话库挂了只影响历史记录的读写，问答本身仍能继续。把两者分开，API
+    层才能给出「对话记录暂时不可用」这种精确提示。
+    """
+
+
 class RerankError(ShopkeeperBrainError):
     """精排阶段错误（模型缺失、推理异常等）。"""
 

@@ -167,6 +167,13 @@ class FakePipeline:
         )
 
 
+class FakeConversationStore:
+    """对话记录替身：健康检查只用到 ping。"""
+
+    def ping(self) -> bool:
+        return True
+
+
 class FakeContainer:
     """组合根替身。"""
 
@@ -174,6 +181,7 @@ class FakeContainer:
         self.settings = settings
         self.vector_store = FakeVectorStore()
         self.document_service = FakeDocumentService()
+        self.conversation_store = FakeConversationStore()
         self.pipeline = FakePipeline()
         self.closed = False
 

@@ -117,6 +117,49 @@ export interface DeleteDocumentData {
   deleted_chunks: number;
 }
 
+/** 对话列表项。不含消息正文，只用于侧边栏。 */
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface ConversationListData {
+  items: ConversationSummary[];
+}
+
+/**
+ * 服务端返回的一条消息。
+ *
+ * `parts` 保持后端原样，不在这里声明成 AI SDK 的联合类型：它跨网络传输，
+ * 只能是宽松结构；真正使用时再断言为 `UIMessage`，避免把协议细节复制两遍。
+ */
+export interface ConversationMessage {
+  id: string;
+  role: string;
+  parts: Array<Record<string, unknown>>;
+}
+
+export interface ConversationDetailData {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: ConversationMessage[];
+}
+
+export interface CreateConversationData {
+  conversation_id: string;
+}
+
+export interface ReplaceMessagesData {
+  conversation_id: string;
+  title: string;
+  message_count: number;
+}
+
 export interface AblationSwitches {
   enable_query_rewrite: boolean;
   enable_hypothetical_document: boolean;
