@@ -163,6 +163,47 @@ services:
     networks:
       - infra
 
+  neo4j:
+    container_name: shopkeeper-brain-neo4j
+    # 锁 5.26 LTS 而不是 6.x server：服务端大版本升级需要重建数据目录，
+    # 而 Python 驱动 6.x 已实测兼容 5.26（Bolt 协议向后兼容），
+    # 锁服务端版本可以在不重灌图数据的前提下升级驱动。
+    image: neo4j:5.26.34-community
+    environment:
+      # 默认口令仅用于本地开发，生产必须通过密钥管理注入。
+      # NEO4J_AUTH 的格式是 `用户名/密码`，首次启动时用它初始化账号。
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-shopkeeperbrain}
+      # 本项目的图谱只有几万个节点，512m 堆 + 512m 页缓存足够。
+      # 不限制时 Neo4j 会按宿主机内存比例申请，macOS 上容易把 Docker
+      # 虚拟机内存吃满，拖慢同时运行的 Milvus 与模型推理。
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache_size: 512m
+    ports:
+      # 7474 是 Neo4j Browser，调试图谱时可直接在浏览器里跑 Cypher；
+      # 7687 是 Bolt 协议端口，Python 驱动通过它连接。
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      # 用 cypher-shell 真正执行一次查询，而不是探 HTTP 端口：
+      # 端口通了但数据库仍在恢复时，健康检查会误报就绪。
+      # $${NEO4J_AUTH#neo4j/} 从 `用户名/密码` 中截出密码，避免口令写两遍。
+      test:
+        [
+          "CMD-SHELL",
+          "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'RETURN 1' || exit 1",
+        ]
+      interval: 30s
+      timeout: 20s
+      retries: 5
+      # 首次启动要初始化系统库，30 秒内报红属正常现象
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - infra
+
   docs:
     container_name: shopkeeper-brain-docs
     build:
@@ -193,6 +234,7 @@ volumes:
   minio-data:
   milvus-data:
   postgres-data:
+  neo4j-data:
   docs-node_modules:
 
 networks:

@@ -208,6 +208,34 @@ class BaseVectorStore(ABC):
         """
 
     @abstractmethod
+    def search_by_entity_ids(
+        self,
+        entity_ids: list[str],
+        top_k: int,
+        *,
+        tenant_id: str | None = None,
+        expr: str | None = None,
+        include_inactive: bool = False,
+    ) -> list[RetrievedChunk]:
+        """按实体 ID 反查切片。
+
+        图谱召回先用实体链接找到图谱节点，再通过本方法回到原文 ——
+        图谱只保存实体与关系，不能直接给出可读文本。`entity_ids` 是
+        索引时回写到切片的字段，正是为这一步预留的。
+
+        Args:
+            entity_ids: 目标实体 ID。空列表直接返回空结果。
+            top_k: 返回数量上限。
+            tenant_id: 租户过滤。
+            expr: 额外标量过滤表达式。
+            include_inactive: 是否包含已软删除切片。
+
+        Returns:
+            命中切片，`source` 为 `GRAPH`。分数由调用方按关系链置信度
+            重新赋值，存储层不伪造分数。
+        """
+
+    @abstractmethod
     def query_rows(
         self,
         expr: str,

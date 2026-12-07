@@ -92,6 +92,12 @@ def build_report(
             dimension_counts.get(outcome.dimension, 0) + 1
         )
 
+    # 图谱路的独立贡献无法从整体 Recall 中看出来：图谱可能只是重复召回了
+    # 向量已命中的切片。单独统计「有多少题图谱路有结果、平均带回多少条
+    # 关系链」，才能判断这一路的真实价值。
+    graph_outcomes = [outcome for outcome in outcomes if outcome.graph_candidates > 0]
+    graph_paths_total = sum(outcome.graph_paths for outcome in outcomes)
+
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "eval_set": str(eval_set_path),
@@ -119,6 +125,22 @@ def build_report(
             "p50": round(percentile(latencies, 0.50), 1),
             "p95": round(percentile(latencies, 0.95), 1),
             "max": round(max(latencies), 1) if latencies else 0.0,
+        },
+        "graph": {
+            "questions_with_recall": len(graph_outcomes),
+            "recall_rate": (
+                round(len(graph_outcomes) / len(outcomes), 4) if outcomes else 0.0
+            ),
+            "mean_candidates": (
+                round(
+                    sum(outcome.graph_candidates for outcome in outcomes)
+                    / len(outcomes),
+                    2,
+                )
+                if outcomes
+                else 0.0
+            ),
+            "paths_total": graph_paths_total,
         },
     }
 

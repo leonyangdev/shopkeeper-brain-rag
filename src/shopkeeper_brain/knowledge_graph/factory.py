@@ -2,42 +2,77 @@
 
 职责：按配置产出实体抽取器实现。
 
-在分层中的位置：能力层 knowledge_graph 的装配点。
+在分层中的位置：能力层 knowledge_graph 的装配点。它是「抽取器 + 图存储」
+的唯一组合处，业务代码只拿到 `BaseEntityExtractor` 接口。
 
 设计要点：
 - 抽取器的启用条件与图存储保持一致（都看 `neo4j_enabled`）：
   只启用一个会得到「抽了但存不进去」或「能存但没东西可存」的半残状态。
-- 阶段 5 在这里加一个分支即可，索引流水线零修改。
+- 启用时返回 `PersistingEntityExtractor` 包装器，把写图副作用收敛在
+  能力层，索引流水线因此不需要任何图谱分支。
+- 缓存 key 用不可变的 `_ExtractorSignature` 而不是 `Settings`：
+  `Settings` 是可变模型且不可哈希，直接缓存会失效或命中错误实例。
 """
 
+from __future__ import annotations
+
+from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from shopkeeper_brain.config.settings import Settings, get_settings
 from shopkeeper_brain.exceptions import ConfigError
+from shopkeeper_brain.generation.litellm_client import LiteLLMClient
 from shopkeeper_brain.knowledge_graph.base import BaseEntityExtractor
+from shopkeeper_brain.knowledge_graph.llm_extractor import LLMEntityExtractor
 from shopkeeper_brain.knowledge_graph.null_extractor import NullEntityExtractor
+from shopkeeper_brain.knowledge_graph.persisting_extractor import (
+    PersistingEntityExtractor,
+)
+from shopkeeper_brain.storage.factory import get_graph_store
+
+
+@dataclass(frozen=True)
+class _ExtractorSignature:
+    """构造抽取器所需的全部配置值。
+
+    单独定义而不是直接缓存 `Settings`：这个对象不可变、可哈希，
+    并且字段变化会自然产生新的缓存条目。
+    """
+
+    provider: str
+    model: str
+    api_key: str
+    base_url: str
+    timeout_seconds: float
+    window_chars: int
+    max_tokens: int
+    concurrency: int
+    cache_dir: Path
+    enable_thinking: bool
 
 
 @lru_cache(maxsize=4)
-def _build_entity_extractor(neo4j_enabled: bool) -> BaseEntityExtractor:
-    """按配置构造抽取器。
-
-    Args:
-        neo4j_enabled: 是否启用知识图谱。
-
-    Returns:
-        抽取器实现。
-
-    Raises:
-        ConfigError: 启用了图谱但抽取器实现尚未接入。
-    """
-    if not neo4j_enabled:
-        return NullEntityExtractor()
-
-    # TODO(阶段 5): 返回 LLMEntityExtractor(llm_client=..., schema=...)。
-    #   与图存储工厂同理：显式报错优于静默降级，避免图谱「看似启用实则无效」。
-    raise ConfigError(
-        "NEO4J_ENABLED=true 但实体抽取器尚未接入（阶段 5 提供）。请先设为 false。"
+def _build_llm_extractor(signature: _ExtractorSignature) -> LLMEntityExtractor:
+    """构造底层 LLM 抽取器。"""
+    llm = LiteLLMClient(
+        provider=signature.provider,
+        model=signature.model,
+        api_key=signature.api_key,
+        base_url=signature.base_url,
+        # 抽取要的是稳定复现，不是创造性。温度固定 0，
+        # 避免同一份文档两次索引得到不同的图谱。
+        temperature=0.0,
+        max_tokens=signature.max_tokens,
+        timeout_seconds=signature.timeout_seconds,
+        enable_thinking=signature.enable_thinking,
+    )
+    return LLMEntityExtractor(
+        llm,
+        window_chars=signature.window_chars,
+        max_tokens=signature.max_tokens,
+        concurrency=signature.concurrency,
+        cache_dir=signature.cache_dir,
     )
 
 
@@ -48,12 +83,41 @@ def get_entity_extractor(settings: Settings | None = None) -> BaseEntityExtracto
         settings: 配置。省略时使用全局单例。
 
     Returns:
-        阶段 1~4 恒为 `NullEntityExtractor`。
+        未启用图谱时返回 `NullEntityExtractor`；启用后返回带写图副作用的
+        `PersistingEntityExtractor`。
+
+    Raises:
+        ConfigError: 启用了图谱但没有可用的 LLM 配置。
     """
     resolved = settings or get_settings()
-    return _build_entity_extractor(resolved.neo4j_enabled)
+    if not resolved.neo4j_enabled:
+        return NullEntityExtractor()
+
+    model = resolved.graph_extract_model or resolved.llm_model
+    if not model:
+        raise ConfigError(
+            "NEO4J_ENABLED=true 但 GRAPH_EXTRACT_MODEL 与 LLM_MODEL 均为空。"
+            "抽取需要模型，请至少配置一个。"
+        )
+
+    signature = _ExtractorSignature(
+        provider=resolved.llm_provider,
+        model=model,
+        api_key=resolved.llm_api_key,
+        base_url=resolved.llm_base_url,
+        timeout_seconds=resolved.llm_timeout_seconds,
+        window_chars=resolved.graph_extract_window_chars,
+        max_tokens=resolved.graph_extract_max_tokens,
+        concurrency=resolved.graph_extract_concurrency,
+        cache_dir=resolved.graph_extract_cache_dir,
+        enable_thinking=resolved.llm_enable_thinking,
+    )
+    return PersistingEntityExtractor(
+        _build_llm_extractor(signature),
+        get_graph_store(resolved),
+    )
 
 
 def reset_entity_extractor_cache() -> None:
     """清除抽取器缓存。仅供测试使用。"""
-    _build_entity_extractor.cache_clear()
+    _build_llm_extractor.cache_clear()

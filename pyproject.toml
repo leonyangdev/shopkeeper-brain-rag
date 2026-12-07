@@ -31,6 +31,7 @@ dependencies = [
     "python-multipart>=0.0.34",
     "sqlalchemy>=2.0",
     "psycopg[binary]>=3.1",
+    "neo4j>=6.4,<7",
 ]
 
 [dependency-groups]

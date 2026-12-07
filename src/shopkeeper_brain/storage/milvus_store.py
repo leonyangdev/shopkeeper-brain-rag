@@ -593,6 +593,60 @@ class MilvusVectorStore(BaseVectorStore):
             )
         return retrieved
 
+    def search_by_entity_ids(
+        self,
+        entity_ids: list[str],
+        top_k: int,
+        *,
+        tenant_id: str | None = None,
+        expr: str | None = None,
+        include_inactive: bool = False,
+    ) -> list[RetrievedChunk]:
+        """按实体 ID 反查切片。
+
+        Milvus 的 `ARRAY_CONTAINS` 支持对 ARRAY<VARCHAR> 字段做成员判断。
+        多个实体之间用 OR 组合，再与租户、软删除条件做 AND —— 必须把
+        OR 子表达式整体加括号，否则 `a or b and c` 会被解析成
+        `a or (b and c)`，把其它租户的数据带出来。
+        """
+        if not entity_ids or top_k <= 0:
+            return []
+        entity_expr = " or ".join(
+            f"ARRAY_CONTAINS({FIELD_ENTITY_IDS}, {json.dumps(entity_id)})"
+            for entity_id in entity_ids
+        )
+        combined = f"({entity_expr})"
+        if expr:
+            combined = f"({combined}) and ({expr})"
+        filter_expr = self._build_filter(
+            tenant_id=tenant_id,
+            expr=combined,
+            include_inactive=include_inactive,
+        )
+        try:
+            rows = self._client.query(
+                collection_name=self._collection,
+                filter=filter_expr,
+                output_fields=_OUTPUT_FIELDS,
+                limit=top_k,
+            )
+        except Exception as error:
+            raise StorageError(f"按实体查询切片失败：{error}") from error
+
+        return [
+            RetrievedChunk(
+                chunk_id=str(row[FIELD_CHUNK_ID]),
+                text=str(row.get(FIELD_TEXT, "")),
+                # 真实分数由图谱召回按关系链置信度赋值；这里留 0 表示
+                # 「存储层不掌握相关性」，避免伪造一个看似可信的数字。
+                score=0.0,
+                source=RecallSource.GRAPH,
+                metadata=self._row_to_metadata(row),
+                rank=rank,
+            )
+            for rank, row in enumerate(rows, start=1)
+        ]
+
     def query_rows(
         self,
         expr: str,

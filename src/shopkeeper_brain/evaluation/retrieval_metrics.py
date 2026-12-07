@@ -32,6 +32,9 @@ class QueryOutcome:
         retrieved_chunk_ids: 按相关性降序的召回 chunk ID。
         expected_chunk_ids: 黄金 chunk ID。为空表示该题不参与检索指标。
         latency_ms: 该题检索耗时（毫秒）。
+        graph_candidates: 图谱一路召回的候选数。0 表示本路无命中或未启用。
+        graph_paths: 图谱一路带回的关系链条数，用于评估图谱是否真的提供了
+            可解释的多跳信息，而不只是碰巧命中了向量也能召回的内容。
     """
 
     question_id: str
@@ -39,6 +42,8 @@ class QueryOutcome:
     retrieved_chunk_ids: tuple[str, ...]
     expected_chunk_ids: tuple[str, ...]
     latency_ms: float = 0.0
+    graph_candidates: int = 0
+    graph_paths: int = 0
 
     @property
     def is_scored(self) -> bool:

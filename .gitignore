@@ -8,6 +8,7 @@ data/parsed/
 data/uploads/
 data/cache/
 data/intermediates/
+data/graph_cache/
 data/images/
 data/models/
 .mineru-service.lock

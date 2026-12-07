@@ -68,6 +68,22 @@ class BaseGraphStore(ABC):
         """
 
     @abstractmethod
+    def list_entity_names(self, limit: int = 5000) -> list[tuple[str, str]]:
+        """列出图谱中的实体 ID 与显示名。
+
+        查询期实体链接需要知道「图谱里有哪些实体」，才能把问题里的中文
+        术语（如「内存条」）映射到实体 ID。模型与故障码可以用正则识别，
+        但自然语言描述的部件、原因、方案只能靠名称匹配。
+
+        Args:
+            limit: 返回数量上限。当前语料实体量很小，全量拉取即可；
+                规模增长后应改为按关键词查询而不是全量扫描。
+
+        Returns:
+            `(entity_id, name)` 列表。无数据时返回空列表。
+        """
+
+    @abstractmethod
     def delete_by_document(self, doc_id: str) -> None:
         """删除某文档贡献的图谱数据。
 
@@ -85,4 +101,12 @@ class BaseGraphStore(ABC):
 
         Returns:
             可用返回 True。
+        """
+
+    @abstractmethod
+    def close(self) -> None:
+        """释放连接资源。
+
+        空对象没有连接需要关闭，但也必须显式实现：把 close 放进契约，
+        调用方就能在应用关闭时统一释放，不必判断具体实现类型。
         """

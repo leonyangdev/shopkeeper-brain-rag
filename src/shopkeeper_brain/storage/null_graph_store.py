@@ -45,6 +45,10 @@ class NullGraphStore(BaseGraphStore):
         """始终返回空列表，表示没有任何图谱上下文。"""
         return []
 
+    def list_entity_names(self, limit: int = 5000) -> list[tuple[str, str]]:
+        """空图谱没有任何实体。"""
+        return []
+
     def delete_by_document(self, doc_id: str) -> None:
         """无图谱数据可删。"""
         return None
@@ -56,3 +60,7 @@ class NullGraphStore(BaseGraphStore):
         而报告服务异常 —— 未启用不等于故障。
         """
         return True
+
+    def close(self) -> None:
+        """无连接需要释放。"""
+        return None

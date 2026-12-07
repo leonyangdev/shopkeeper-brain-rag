@@ -100,14 +100,26 @@ def health(container: ApiContainer = Depends(get_container)) -> HealthData:
         ),
     )
 
-    components["neo4j"] = HealthComponent(
-        status="disabled" if not settings.neo4j_enabled else "pending",
-        detail=(
-            "阶段 5 启用"
-            if not settings.neo4j_enabled
-            else "已配置但实现尚未接入（阶段 5）"
-        ),
-    )
+    # 未启用图谱时不构造连接（工厂返回空实现，health_check 恒为 True）。
+    # 启用后用真实探活，Neo4j 挂了必须能在健康检查里看见，
+    # 否则图谱召回会一直「静默返回空结果」，极难排查。
+    if not settings.neo4j_enabled:
+        components["neo4j"] = HealthComponent(
+            status="disabled",
+            detail="未启用知识图谱（NEO4J_ENABLED=false）",
+        )
+    else:
+        try:
+            graph_ok = container.graph_store.health_check()
+            components["neo4j"] = HealthComponent(
+                status="ok" if graph_ok else "error",
+                detail="图谱连接正常" if graph_ok else "图谱连接失败",
+            )
+        except Exception as error:
+            components["neo4j"] = HealthComponent(
+                status="error",
+                detail=f"连接失败：{error}",
+            )
 
     overall = "ok"
     if any(

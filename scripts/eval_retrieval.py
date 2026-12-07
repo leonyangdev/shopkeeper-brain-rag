@@ -23,6 +23,8 @@
     # 阶段 3：一次跑完 A~F 消融矩阵，报告与汇总表写到 phase3 目录
     uv run python scripts/eval_retrieval.py --matrix \
         --ids-file data/eval/annotation/v2_scored_ids.txt
+    # 阶段 5：矩阵包含 G（D + 图谱召回），需先完成图谱抽取与索引
+    uv run python scripts/eval_retrieval.py --matrix
 
 设计要点：
 - **为什么评测不构造 LLM**：检索指标是零成本的，应该每改一处就重跑。
@@ -55,6 +57,7 @@ from shopkeeper_brain.evaluation.report import (
 )
 from shopkeeper_brain.evaluation.retrieval_metrics import QueryOutcome
 from shopkeeper_brain.knowledge_graph.augmenter import NoopGraphAugmenter
+from shopkeeper_brain.knowledge_graph.entity_linker import EntityLinker
 from shopkeeper_brain.pipeline.rag import RAGPipeline
 from shopkeeper_brain.query.factory import (
     build_hypothetical_document_generator,
@@ -63,8 +66,9 @@ from shopkeeper_brain.query.factory import (
 from shopkeeper_brain.rerank.factory import get_reranker
 from shopkeeper_brain.retrieval.dense import DenseRetriever
 from shopkeeper_brain.retrieval.fusion.factory import build_fusion
+from shopkeeper_brain.retrieval.graph import GraphRetriever
 from shopkeeper_brain.retrieval.sparse import SparseRetriever
-from shopkeeper_brain.storage.factory import get_vector_store
+from shopkeeper_brain.storage.factory import get_graph_store, get_vector_store
 from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
 
 logger = get_logger(__name__)
@@ -141,6 +145,13 @@ MATRIX_GROUPS: tuple[dict[str, object], ...] = (
         "enable": ("dense", "sparse", "fusion", "rerank", "hypothetical_document"),
         "disable": ("query_rewrite", "graph", "self_correction"),
     },
+    {
+        "key": "G_graph",
+        "label": "G = D + 图谱召回",
+        "baseline": "D_rerank",
+        "enable": ("dense", "sparse", "fusion", "rerank", "graph"),
+        "disable": ("query_rewrite", "hypothetical_document", "self_correction"),
+    },
 )
 
 
@@ -201,7 +212,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--matrix",
         action="store_true",
-        help="按 PLAN §5.5 自动跑 A~F 六组消融实验，输出每组报告与汇总表",
+        help="按 PLAN §5.5 自动跑 A~G 消融实验，输出每组报告与汇总表",
     )
     parser.add_argument(
         "--output-dir",
@@ -232,12 +243,23 @@ def build_pipeline(
     )
     embedder = get_embedder(settings)
     store = get_vector_store(settings)
+    graph_store = get_graph_store(settings)
+    entity_linker = EntityLinker(graph_store)
     return RAGPipeline(
         retrievers={
             RecallSource.DENSE: DenseRetriever(embedder, store),
             RecallSource.SPARSE: SparseRetriever(embedder, store),
+            RecallSource.GRAPH: GraphRetriever(
+                graph_store,
+                store,
+                entity_linker,
+                max_hops=settings.graph_max_hops,
+                max_paths=settings.graph_top_k,
+            ),
         },
         ablation=ablation,
+        # 检索指标只关心排序与关系链是否带回；增强步骤在生成阶段才生效，
+        # 这里用空实现避免评测时重复查一遍图。
         augmenter=NoopGraphAugmenter(),
         fusion=build_fusion(settings),
         reranker=get_reranker(settings),
@@ -306,6 +328,7 @@ def run_evaluation(
         state = pipeline.retrieve(question.question)
         elapsed_ms = (time.perf_counter() - started) * 1000
         retrieved = state.ranked_chunk_ids[:top_k]
+        graph_chunks = state.recall_results.get(RecallSource.GRAPH, ())
         outcomes.append(
             QueryOutcome(
                 question_id=question.question_id,
@@ -313,6 +336,8 @@ def run_evaluation(
                 retrieved_chunk_ids=tuple(retrieved),
                 expected_chunk_ids=question.expected_chunk_ids,
                 latency_ms=elapsed_ms,
+                graph_candidates=len(graph_chunks),
+                graph_paths=sum(len(chunk.graph_paths or ()) for chunk in graph_chunks),
             )
         )
         logger.info(
@@ -369,6 +394,14 @@ def build_pipeline_config(
         "rerank_candidate_top_k": settings.rerank_candidate_top_k,
         "rerank_output_top_k": max(settings.rerank_output_top_k, top_k),
         "question_ids_file": str(ids_file) if ids_file else None,
+        # 图谱配置进报告：G 组与 D 组的差异必须能区分「图谱本身」与
+        # 「跳数/召回深度变了」。抽取模型也记录，方便判断图谱质量来源。
+        "neo4j_enabled": settings.neo4j_enabled,
+        "graph_entity_types": settings.graph_entity_type_list,
+        "graph_max_hops": settings.graph_max_hops,
+        "graph_top_k": settings.graph_top_k,
+        "graph_extract_model": settings.graph_extract_model or settings.llm_model,
+        "graph_extract_window_chars": settings.graph_extract_window_chars,
     }
 
 
@@ -392,7 +425,7 @@ def run_matrix(
     eval_path: Path,
     selected: list[EvalQuestion],
 ) -> int:
-    """按 PLAN §5.5 跑完 A~F 矩阵并输出汇总。
+    """按消融矩阵跑完 A~G 并输出汇总。
 
     Args:
         args: 命令行参数。
@@ -403,8 +436,16 @@ def run_matrix(
     Returns:
         进程退出码。
     """
-    output_dir = args.output_dir or (settings.eval_report_dir / "phase3")
+    # 图谱启用时输出到 phase5，避免覆盖阶段 3 的 A~F 报告；
+    # 未启用时 G 组与 D 组完全相同，仍写 phase3 便于对照。
+    report_set = "phase5" if settings.neo4j_enabled else "phase3"
+    output_dir = args.output_dir or (settings.eval_report_dir / report_set)
     output_dir.mkdir(parents=True, exist_ok=True)
+    if not settings.neo4j_enabled:
+        print(
+            "警告：NEO4J_ENABLED=false，G 组图谱召回会始终为空，"
+            "结果将与 D 组相同。请先启用 Neo4j 并完成图谱索引。"
+        )
     pipeline_config = build_pipeline_config(
         settings,
         top_k=args.top_k,
@@ -511,6 +552,7 @@ def write_matrix_summary(
                 "metrics": overall,
                 "by_dimension": metrics["by_dimension"],
                 "latency_ms": report["latency_ms"],
+                "graph": report.get("graph", {}),
             }
         )
 
@@ -544,7 +586,7 @@ def _render_matrix_markdown(summary: dict[str, object]) -> str:
     groups = summary["groups"]
     assert isinstance(groups, list)
     lines: list[str] = [
-        "# 阶段 3 消融矩阵（A~F）",
+        "# 消融矩阵（A~G）",
         "",
         "- **评测集**：`" + str(summary["eval_set"]) + "`",
         "- **划分**：`" + str(summary["split"]) + "`",
@@ -633,6 +675,34 @@ def _render_matrix_markdown(summary: dict[str, object]) -> str:
                     assert isinstance(recall, dict)
                     cells.append(f"{float(recall[metric_key]):.4f}")
             lines.append(f"| {dimension} | " + " | ".join(cells) + " |")
+
+    # 图谱路统计单独成表：整体 Recall 看不出图谱是真贡献还是重复召回，
+    # 这里展示「多少题图谱路有结果、平均带回多少条关系链」。
+    graph_rows = [
+        group
+        for group in groups
+        if isinstance(group.get("graph"), dict)
+        and int(group["graph"].get("questions_with_recall", 0)) > 0
+    ]
+    if graph_rows:
+        lines.extend(
+            [
+                "",
+                "## 图谱路统计",
+                "",
+                "| 组 | 图谱有结果的题数 | 命中率 | 平均候选数 | 关系链总数 |",
+                "|---|---:|---:|---:|---:|",
+            ]
+        )
+        for group in graph_rows:
+            graph = group["graph"]
+            assert isinstance(graph, dict)
+            lines.append(
+                f"| {group['label']} | {graph['questions_with_recall']} "
+                f"| {float(graph['recall_rate']):.4f} "
+                f"| {float(graph['mean_candidates']):.2f} "
+                f"| {graph['paths_total']} |"
+            )
 
     lines.extend(
         [

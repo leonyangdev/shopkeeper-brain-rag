@@ -36,7 +36,10 @@ SYSTEM_PROMPT = """你是企业 IT 设备与测量仪器的售后技术支持助
 4. 不要编造型号、数值、步骤或页码。资料中未写明的内容，一律视为没有依据。
 5. 回答使用简体中文，先给结论，再给必要步骤。保持简洁。
 6. 参考资料里可能混有与问题无关的段落。请只使用与问题相关的部分；
-   只要有一条资料足以回答问题，就必须作答，不要因为其他段落无关而拒答。"""
+   只要有一条资料足以回答问题，就必须作答，不要因为其他段落无关而拒答。
+7. 部分参考资料附带「关系链」。关系链用于组织多跳推理，但链上的事实
+   仍必须能在该条参考资料或其它参考资料中找到依据；不要仅凭关系链
+   补全资料中未写明的信息。"""
 
 
 def build_context_block(chunks: list[RetrievedChunk]) -> str:
@@ -58,7 +61,13 @@ def build_context_block(chunks: list[RetrievedChunk]) -> str:
             location += f" | 第 {metadata.page_no} 页"
         if metadata.heading_path:
             location += f" | 标题：{metadata.heading_path}"
-        blocks.append(f"[{index}] {location}\n内容：\n{chunk.text.strip()}")
+        block = f"[{index}] {location}\n内容：\n{chunk.text.strip()}"
+        if chunk.graph_paths:
+            # 关系链只在图谱召回或增强命中时出现。放在内容之后而不是
+            # 塞进正文，是为了让模型能区分「原文」与「推断路径」。
+            chains = "\n".join(f"- {path.as_readable()}" for path in chunk.graph_paths)
+            block += f"\n关系链：\n{chains}"
+        blocks.append(block)
     return "\n\n".join(blocks)
 
 

@@ -36,7 +36,11 @@ from shopkeeper_brain.embedding.factory import get_embedder
 from shopkeeper_brain.generation.generator import AnswerGenerator
 from shopkeeper_brain.generation.litellm_client import LiteLLMClient
 from shopkeeper_brain.image_processing.factory import get_image_describer
-from shopkeeper_brain.knowledge_graph.augmenter import NoopGraphAugmenter
+from shopkeeper_brain.knowledge_graph.augmenter import (
+    Neo4jGraphAugmenter,
+    NoopGraphAugmenter,
+)
+from shopkeeper_brain.knowledge_graph.entity_linker import EntityLinker
 from shopkeeper_brain.knowledge_graph.factory import get_entity_extractor
 from shopkeeper_brain.parsing.base import BaseDocumentParser
 from shopkeeper_brain.parsing.factory import build_document_parser
@@ -57,9 +61,15 @@ from shopkeeper_brain.retrieval.base import BaseRetriever
 from shopkeeper_brain.retrieval.dense import DenseRetriever
 from shopkeeper_brain.retrieval.fusion.base import BaseFusion
 from shopkeeper_brain.retrieval.fusion.factory import build_fusion
+from shopkeeper_brain.retrieval.graph import GraphRetriever
 from shopkeeper_brain.retrieval.sparse import SparseRetriever
 from shopkeeper_brain.storage.base import BaseVectorStore
-from shopkeeper_brain.storage.factory import get_object_store, get_vector_store
+from shopkeeper_brain.storage.factory import (
+    get_graph_store,
+    get_object_store,
+    get_vector_store,
+)
+from shopkeeper_brain.storage.graph_base import BaseGraphStore
 from shopkeeper_brain.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -113,6 +123,7 @@ class ApiContainer:
             BaseHypotheticalDocumentGenerator | None
         ) = None
         self._answer_generator: AnswerGenerator | None = None
+        self._graph_store: BaseGraphStore | None = None
         self._parser: BaseDocumentParser | None = None
         self._indexing_pipeline: IndexingPipeline | None = None
         self._document_service: DocumentService | None = None
@@ -179,6 +190,7 @@ class ApiContainer:
                 temperature=self._settings.llm_temperature,
                 max_tokens=self._settings.llm_max_tokens,
                 timeout_seconds=self._settings.llm_timeout_seconds,
+                enable_thinking=self._settings.llm_enable_thinking,
             )
             self._answer_generator = AnswerGenerator(
                 llm,
@@ -186,6 +198,13 @@ class ApiContainer:
                 max_tokens=self._settings.llm_max_tokens,
             )
         return self._answer_generator
+
+    @property
+    def graph_store(self) -> BaseGraphStore:
+        """图存储单例。未启用图谱时由工厂返回空实现。"""
+        if self._graph_store is None:
+            self._graph_store = get_graph_store(self._settings)
+        return self._graph_store
 
     @property
     def parser(self) -> BaseDocumentParser:
@@ -248,10 +267,33 @@ class ApiContainer:
             可直接执行 `retrieve` / `ask` / `stream_answer` 的流水线。
         """
         resolved = ablation or self._settings.to_ablation_config()
+        # 图谱增强器与链路共享同一个 EntityLinker：链接器只做字符串匹配，
+        # 但每次请求都新建会重复读取实体名称表，没有收益。
+        entity_linker = EntityLinker(self.graph_store)
         retrievers: dict[RecallSource, BaseRetriever] = {
             RecallSource.DENSE: DenseRetriever(self.embedder, self.vector_store),
             RecallSource.SPARSE: SparseRetriever(self.embedder, self.vector_store),
+            RecallSource.GRAPH: GraphRetriever(
+                self.graph_store,
+                self.vector_store,
+                entity_linker,
+                max_hops=self._settings.graph_max_hops,
+                max_paths=self._settings.graph_top_k,
+            ),
         }
+        # 关闭图谱时用空增强器，避免每次请求都去 Neo4j 读实体表；
+        # 开关仍由 ablation 控制，检索调试页打开 enable_graph_recall 时
+        # 图谱召回会真实执行（未启用 Neo4j 时由空对象安全返回空结果）。
+        augmenter = (
+            Neo4jGraphAugmenter(
+                self.graph_store,
+                entity_linker,
+                max_hops=self._settings.graph_max_hops,
+                max_paths=self._settings.graph_top_k,
+            )
+            if self._settings.neo4j_enabled
+            else NoopGraphAugmenter()
+        )
         # 精排开启时只把少量切片送进 Prompt；关闭时按召回顺序多给一些，
         # 否则正确段落容易被排在第 9、12 位而挡在上下文之外。
         context_top_k = (
@@ -262,7 +304,7 @@ class ApiContainer:
         return RAGPipeline(
             retrievers=retrievers,
             ablation=resolved,
-            augmenter=NoopGraphAugmenter(),
+            augmenter=augmenter,
             generator=self.answer_generator,
             fusion=self.fusion,
             reranker=self.reranker,
@@ -302,6 +344,8 @@ class ApiContainer:
             self._document_service.close()
         if self._conversation_store is not None:
             self._conversation_store.close()
+        if self._graph_store is not None:
+            self._graph_store.close()
         logger.info("API 容器已关闭")
 
 

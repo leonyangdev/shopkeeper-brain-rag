@@ -39,6 +39,7 @@ from shopkeeper_brain.config.settings import Settings, get_settings
 from shopkeeper_brain.embedding.factory import get_embedder
 from shopkeeper_brain.image_processing.factory import get_image_describer
 from shopkeeper_brain.knowledge_graph.factory import get_entity_extractor
+from shopkeeper_brain.knowledge_graph.null_extractor import NullEntityExtractor
 from shopkeeper_brain.parsing.factory import build_document_parser
 from shopkeeper_brain.pipeline.image_enrichment import ImageEnricher
 from shopkeeper_brain.pipeline.indexing import IndexingPipeline, IndexingReport
@@ -198,7 +199,11 @@ def main(argv: list[str] | None = None) -> int:
         chunker=build_chunker(settings),
         embedder=get_embedder(settings),
         store=get_vector_store(settings),
-        entity_extractor=get_entity_extractor(settings),
+        # dry-run 要严格只读：真实抽取器会调 LLM 并写 Neo4j，
+        # 与「只解析与切片」的语义冲突，也会产生实际费用。
+        entity_extractor=(
+            NullEntityExtractor() if args.dry_run else get_entity_extractor(settings)
+        ),
         tenant_id=settings.default_tenant_id,
         skip_scanned=args.no_ocr,
         dry_run=args.dry_run,

@@ -23,12 +23,20 @@ from shopkeeper_brain.storage.base import BaseVectorStore
 from shopkeeper_brain.storage.graph_base import BaseGraphStore
 from shopkeeper_brain.storage.milvus_store import MilvusVectorStore
 from shopkeeper_brain.storage.minio_store import MinioObjectStore
+from shopkeeper_brain.storage.neo4j_store import Neo4jGraphStore
 from shopkeeper_brain.storage.null_graph_store import NullGraphStore
 from shopkeeper_brain.storage.object_base import BaseObjectStore
 
 
 @lru_cache(maxsize=4)
-def _build_graph_store(neo4j_enabled: bool, neo4j_uri: str) -> BaseGraphStore:
+def _build_graph_store(
+    neo4j_enabled: bool,
+    neo4j_uri: str,
+    neo4j_user: str,
+    neo4j_password: str,
+    neo4j_database: str,
+    neo4j_connection_timeout_seconds: float,
+) -> BaseGraphStore:
     """按配置构造图存储实例。
 
     参数直接取配置的原始值而不是整个 `Settings` 对象，是为了让缓存 key
@@ -37,23 +45,33 @@ def _build_graph_store(neo4j_enabled: bool, neo4j_uri: str) -> BaseGraphStore:
 
     Args:
         neo4j_enabled: 是否启用 Neo4j。
-        neo4j_uri: Neo4j 连接地址（仅启用时使用）。
+        neo4j_uri: Neo4j 连接地址。
+        neo4j_user: 用户名。
+        neo4j_password: 密码。
+        neo4j_database: 数据库名。
+        neo4j_connection_timeout_seconds: 建连超时秒数。
 
     Returns:
         图存储实现。
 
     Raises:
-        ConfigError: 启用了 Neo4j 但当前阶段尚未提供实现。
+        ConfigError: 启用了 Neo4j 但密码为空。空密码连接必然失败，
+            提前报错比让每次查询都抛 ServiceUnavailable 更容易定位。
     """
     if not neo4j_enabled:
         return NullGraphStore()
 
-    # TODO(阶段 5): 返回 Neo4jGraphStore(uri=neo4j_uri, ...)。
-    #   当前显式报错而非回退到空实现，是因为「配了 NEO4J_ENABLED=true
-    #   却静默走空实现」会让图谱召回看起来毫无效果，极难排查。
-    raise ConfigError(
-        "NEO4J_ENABLED=true 但 Neo4j 实现尚未接入（阶段 5 提供）。"
-        "请先设为 false，或等待阶段 5 的实现。"
+    if not neo4j_password:
+        raise ConfigError(
+            "NEO4J_ENABLED=true 但 NEO4J_PASSWORD 为空。"
+            "请与 docker-compose.infra.yml 中 NEO4J_AUTH 的密码保持一致。"
+        )
+    return Neo4jGraphStore(
+        uri=neo4j_uri,
+        user=neo4j_user,
+        password=neo4j_password,
+        database=neo4j_database,
+        connection_timeout_seconds=neo4j_connection_timeout_seconds,
     )
 
 
@@ -64,10 +82,17 @@ def get_graph_store(settings: Settings | None = None) -> BaseGraphStore:
         settings: 配置。省略时使用全局单例。
 
     Returns:
-        阶段 1~4 恒为 `NullGraphStore`。
+        未启用图谱时为 `NullGraphStore`，启用后为 `Neo4jGraphStore`。
     """
     resolved = settings or get_settings()
-    return _build_graph_store(resolved.neo4j_enabled, resolved.neo4j_uri)
+    return _build_graph_store(
+        resolved.neo4j_enabled,
+        resolved.neo4j_uri,
+        resolved.neo4j_user,
+        resolved.neo4j_password,
+        resolved.neo4j_database,
+        resolved.neo4j_connection_timeout_seconds,
+    )
 
 
 def reset_graph_store_cache() -> None:

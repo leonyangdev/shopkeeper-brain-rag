@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     # 硬编码会让「换个模型就超时」变成改代码才能解决的事。
     llm_max_tokens: int = Field(default=1024, gt=0)
     llm_timeout_seconds: float = Field(default=60.0, gt=0.0)
+    # 是否允许模型进入思考（推理）模式。推理 token 计入 max_tokens，且会
+    # 显著拖慢单次调用：实测硅基流动 Xing4.1-Preview 单窗口图谱抽取从
+    # 63 秒降到 24 秒、completion tokens 从 2321 降到 845。抽取和问答都
+    # 不需要长链推理时置 false；默认 true 保持旧行为不变。
+    llm_enable_thinking: bool = True
 
     # ── 本地模型 ──
     embedding_model: str = "BAAI/bge-m3"
@@ -213,8 +218,37 @@ class Settings(BaseSettings):
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_user: str = "neo4j"
     neo4j_password: str = ""
+    # Neo4j 5 支持多库，社区版也保留了 `neo4j` 默认库。显式配置而不是
+    # 在驱动里写死，换库时不用改代码。
+    neo4j_database: str = "neo4j"
+    # 建连超时。默认 30 秒会让 Neo4j 宕机时的每次问答都先卡 30 秒再降级，
+    # 用户感知是「服务卡死」。3 秒足够本机/同机房建立连接，也能快速失败。
+    neo4j_connection_timeout_seconds: float = Field(default=3.0, gt=0)
     graph_recall_weight: float = 1.0
     graph_max_hops: int = Field(default=2, gt=0)
+    # 允许出现在图谱里的实体类型。用逗号分隔的字符串而不是 list：
+    # pydantic-settings 解析复杂类型环境变量时要求 JSON 语法，
+    # 而 `.env` 里写 `["Product", ...]` 的体验远不如逗号分隔。
+    graph_entity_types: str = "Product,Component,Feature,Fault,Cause,Solution"
+
+    # 抽取参数。抽取窗口按 heading_path 聚合连续 chunk，1500 字是
+    # 「一次 LLM 调用能覆盖完整小节」与「上下文不超限」的折中值：
+    # 太小会切断跨块关系，太大则证据定位变难、单次失败影响面变大。
+    graph_extract_window_chars: int = Field(default=1500, gt=0)
+    # 抽取模型默认复用 llm_model，单独配置是为了能做「小模型抽取、
+    # 大模型生成」的成本实验，不必改生成链路。
+    graph_extract_model: str = ""
+    # 单窗口输出上限。思考型模型（DeepSeek V4、Qwen3 等）的 reasoning
+    # token 也计入 max_tokens：1500 字窗口的抽取实测约消耗 3000+ token，
+    # 2048 会被思考过程占满，表现为 content 为空且 finish_reason=length。
+    # 8192 给思考与 JSON 留出足够空间，避免整批抽取被静默清零。
+    graph_extract_max_tokens: int = Field(default=8192, gt=0)
+    # 并发窗口数。DeepSeek 等云 API 对并发有限制，默认 4 是保守值；
+    # 本地模型可调高，但过高会让显存/内存成为瓶颈。
+    graph_extract_concurrency: int = Field(default=4, gt=0)
+    # 抽取缓存目录。缓存 key 包含窗口文本哈希、schema 版本与模型名，
+    # 重复索引同一批文档时可直接命中，避免重复付费。
+    graph_extract_cache_dir: Path = Path("data/graph_cache")
 
     # ── 自修正（阶段 6 启用） ──
     max_retry: int = Field(default=2, ge=0)
@@ -251,6 +285,13 @@ class Settings(BaseSettings):
     # 不重新跑评测 —— 页面刷新不应该触发一次几分钟的检索。
     eval_dir: Path = Path("data/eval")
     max_upload_mb: int = Field(default=100, gt=0)
+
+    @property
+    def graph_entity_type_list(self) -> list[str]:
+        """把逗号分隔的实体类型解析成列表。"""
+        return [
+            item.strip() for item in self.graph_entity_types.split(",") if item.strip()
+        ]
 
     @property
     def cors_origin_list(self) -> list[str]:
