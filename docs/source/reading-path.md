@@ -10,7 +10,8 @@
 > `image_processing/` 与图片增强；阶段 3 新增 `retrieval/sparse.py`、
 > `retrieval/fusion/`、`rerank/`、`query/` 与 A~F 消融矩阵；阶段 4 新增
 > `api/`（FastAPI、SSE 协议适配、文档管理）与 `frontend/`（Next.js 16、
-> AI SDK、AI Elements），顺序不变。
+> AI SDK、AI Elements）；阶段 5 新增 `knowledge_graph/`、`storage/neo4j_store.py`
+> 与 `retrieval/graph.py`，顺序不变。
 
 | 顺序 | 模块 | 先看哪个文件 | 要回答的问题 |
 |---|---|---|---|
@@ -24,6 +25,7 @@
 | 7 | `storage/` | `milvus_store.py` | schema 为什么一次建齐？软删除与租户过滤为什么在存储层兜底？ |
 | 8 | `pipeline/` | `indexing.py` | 文档 ID 怎么决定合并？为什么先删后写？ |
 | 9 | `retrieval/` | `dense.py` → `sparse.py` → `fusion/reciprocal_rank_fusion.py` → `registry.py` | 稠密与稀疏怎么各自召回？RRF 为什么只看排名？ |
+| 9.1 | `knowledge_graph/` | `schema.py` → `llm_extractor.py` → `persisting_extractor.py` → `entity_linker.py` → `retrieval/graph.py` | 封闭 schema 的取舍是什么？为什么型号锚点要挂全篇？单条关系违规为什么不能整窗作废？ |
 | 10 | `rerank/` | `base.py` → `bge_reranker.py` → `noop.py` → `factory.py` | 精排为什么必要？代价是什么？关闭时怎么降级？ |
 | 10.1 | `query/` | `base.py` → `llm_rewriter.py` → `hypothetical_document.py` → `factory.py` | 改写与 HyDE 改的是哪一步？失败后怎么回退？ |
 | 11 | `generation/` | `prompts.py` → `generator.py` → `citation.py` | 引用与拒答怎么实现？ |
@@ -44,6 +46,7 @@
 - 关掉 `ENABLE_SPARSE_RECALL`，看故障码类问题的命中率下降多少
 - 把 `RRF_K` 从 60 改到 10，对比 RRF 与「按名次交错」的 Recall@5
 - 关掉 `ENABLE_RERANK`，看质量掉多少、延迟降多少，判断精排是否值回票价
+- 关掉 `ENABLE_GRAPH_RECALL`，对比 D 与 G 的 `single_hop` 与 `multi_hop` 指标
 - 只对 `single_hop` 开 `ENABLE_HYPOTHETICAL_DOCUMENT`，看 `exact_code` 是否如预期崩掉
 - 在调试页关闭 `ENABLE_RERANK`，观察 `contexts` 顺序与 `elapsed_ms` 的变化
 - 把 `api/stream/adapter.py` 的文本增量改成一次性发送，观察前端流式光标与停止按钮行为

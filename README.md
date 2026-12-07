@@ -51,7 +51,13 @@
 
 阶段 4 实测：Swagger `/docs` 与 ReDoc 可访问；真实 Milvus + 本地模型 + LLM 完成「上传 → 索引 → 提问 → 流式 → 引用」闭环；重复上传返回 409；前端 `typecheck` / `build` 通过；后端 **199 项测试**通过；D 配置检索 Recall@5 **68.38%**，与阶段 3 一致。完整说明见[阶段 4 · API 与前端](docs/phases/phase-4.md)。
 
-下一步：阶段 5 · 知识图谱与多跳检索。
+**阶段 5 · Graph RAG（知识图谱与多跳召回） —— 已完成。**
+
+阶段 5 交付：`knowledge_graph/` 全套能力（封闭 schema + LLM 抽取 + 文档级型号锚点 + 实体链接 + 关系链增强）、Neo4j 存储、`retrieval/graph.py` 第三路召回、索引阶段写图并回填 `entity_ids`、调试页关系链可视化。
+
+阶段 5 实测：45 文件 → 38 文档、2,592 切片，0 失败；图谱 **2,862 实体 / 4,028 关系**，切片实体覆盖 **98.1%**；抽取 1,241 次调用，实际费用 ≈ **¥2.36**；D → G 单一变量对比 Recall@5 **68.38% → 69.85%（+1.47 pp）**、HitRate@5 **76.47% → 77.94%**，`single_hop` +3.12 pp，`multi_hop` 无提升（原因见阶段页）。后端 **294 项测试**通过。完整说明见[阶段 5 · 知识图谱](docs/phases/phase-5.md)。
+
+下一步：阶段 6 · Agentic RAG 自修正闭环。
 
 ## 快速开始
 
@@ -111,6 +117,8 @@ cd frontend && npm run typecheck && npm run build   # 前端类型与生产构�
 ## 文档
 
 - [文档站](docs/index.md) —— 快速启动、架构说明、源码阅读指引（`make docs-dev` 本地预览）
+- [阶段 5 · 知识图谱](docs/phases/phase-5.md) —— schema、抽取流程、三路召回与 A~G 验收数据
+- [知识图谱架构](docs/architecture/knowledge-graph.md) —— 封闭 schema、锚点、缓存与降级的设计取舍
 - [阶段 4 · API 与前端](docs/phases/phase-4.md) —— 接口契约、SSE 协议、文档管理与前端联调
 - [API 与流式协议](docs/source/api-stream.md) —— 源码阅读：组合根、错误归一、线程泵
 - [阶段 3 · 检索增强与消融](docs/phases/phase-3.md) —— A~F 矩阵、分维度指标、推荐配置与趋势数据
@@ -142,7 +150,7 @@ src/shopkeeper_brain/
 frontend/            Next.js 16 前端（对话 / 文档管理 / 检索调试）
 ```
 
-阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；阶段 3 已实现 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/`、`query/`，索引阶段开始写入稀疏向量；阶段 4 已实现 `api/`（FastAPI、SSE 适配、文档管理）与 `frontend/`，图谱与自修正分别留到阶段 5/6。
+阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；阶段 3 已实现 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/`、`query/`，索引阶段开始写入稀疏向量；阶段 4 已实现 `api/`（FastAPI、SSE 适配、文档管理）与 `frontend/`；阶段 5 已实现 `knowledge_graph/` 全链路（schema、LLM 抽取、实体链接、持久化包装）、`storage/neo4j_store.py` 与 `retrieval/graph.py`，索引阶段写图并回填 `entity_ids`，自修正留到阶段 6。
 
 ## 检索评测常用命令
 

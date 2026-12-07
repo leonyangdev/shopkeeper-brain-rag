@@ -23,11 +23,12 @@
 > `image_processing/` 与图片增强。
 >
 > 阶段 3 已落地 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/` 与
-> `query/`，读路径补齐为「可选改写 → 稠密+稀疏召回 → RRF → 精排」。图谱与
-> 自修正仍分别留到阶段 5/6，API 留到阶段 4。索引链路细节见
-> [Indexing Pipeline](/architecture/indexing)，v2.1 的取舍见
-> [阶段 2.1](/phases/phase-2.1)，阶段 3 的实测见
-> [阶段 3](/phases/phase-3)。
+> `query/`，读路径补齐为「可选改写 → 稠密+稀疏召回 → RRF → 精排」；阶段 4
+> 落地 `api/` 与 `frontend/`；阶段 5 落地 `knowledge_graph/` 全链路、
+> `storage/neo4j_store.py` 与 `retrieval/graph.py`，读路径扩展为三路召回。
+> 自修正留到阶段 6。索引链路细节见[Indexing Pipeline](/architecture/indexing)，
+> v2.1 的取舍见[阶段 2.1](/phases/phase-2.1)，阶段 3 的实测见
+> [阶段 3](/phases/phase-3)，图谱设计见[知识图谱架构](/architecture/knowledge-graph)。
 
 ## 两条流水线
 
@@ -35,7 +36,7 @@
 
 ```
 PDF → 解析 → 图片增强 → 切片 → 向量化（稠密 + 稀疏） → 入库
-                                  └→ 实体抽取 → 图谱（阶段 5）
+                                  └→ 实体抽取 → 图谱（阶段 5，已实现）
 ```
 
 v2.1 的默认解析是 MinerU，默认切片是 `best_practice`。图片由 MinerU 抽出后，
@@ -46,7 +47,7 @@ Qwen2.5-VL 生成标题与描述，上传 MinIO，再把 URL 与描述写回 Mar
 
 ```
 提问 → 查询改写 → 多路召回 → 融合 → 精排 → 生成 → 答案 + 引用
-                            └→ 图谱增强（阶段 5）
+                            └→ 图谱增强（阶段 5，已实现）
                             └→ 自修正回环（阶段 6）
 ```
 
@@ -57,12 +58,13 @@ weight）。稠密负责语义相近（「机器不转了」匹配「设备无�
 精确命中（型号、故障码、规格数值）。两者量纲完全不同，因此融合用只看排名
 的 RRF，而不是直接加权求和。
 
-## 阶段 3 的读路径
+## 读路径的组成（阶段 3~5）
 
 | 步骤 | 做什么 | 关闭后的降级 |
 |---|---|---|
 | 查询理解 | 可选 LLM 改写（型号消歧）或 HyDE（生成假设段落） | 直接用原问题 |
 | 多路召回 | 稠密 + 稀疏并行，各路取 top-k | 只留有命中的路 |
+| 图谱召回 | 实体链接 → 多跳路径 → 路径末端切片 | 退回两路 |
 | 融合 | RRF 打分合并，同 chunk 分数相加 | 按各路名次交错拼接 |
 | 精排 | cross-encoder 对融合候选逐对打分 | `NoopReranker` 透传 |
 | 生成 | 取精排 top-5 作为上下文，答案带页码引用 | 同左 |
@@ -91,3 +93,6 @@ weight）。稠密负责语义相近（「机器不转了」匹配「设备无�
 
 用空对象而不是 `if settings.neo4j_enabled`，是因为条件判断会散落在每个
 调用点，且几乎不会被测试覆盖；空对象把差异收敛在工厂一处。
+
+阶段 5 已按这份预留接入：`pipeline/` 只多了一个抽取器注入点，`api/` 与
+`core/` 没有为图谱新增分支。具体实现见[知识图谱架构](/architecture/knowledge-graph)。

@@ -50,7 +50,8 @@ export default defineConfig({
             { text: '总览', link: '/architecture/overview' },
             { text: 'Indexing Pipeline', link: '/architecture/indexing' },
             { text: '切片策略（v2.1）', link: '/architecture/chunking-strategy' },
-            { text: '元数据设计', link: '/architecture/metadata' }
+            { text: '元数据设计', link: '/architecture/metadata' },
+            { text: '知识图谱', link: '/architecture/knowledge-graph' }
           ]
         }
       ],
@@ -78,6 +79,12 @@ export default defineConfig({
           text: '阶段 4 · API 与前端',
           items: [
             { text: '总览与验收', link: '/phases/phase-4' }
+          ]
+        },
+        {
+          text: '阶段 5 · 知识图谱',
+          items: [
+            { text: '总览与验收数据', link: '/phases/phase-5' }
           ]
         }
       ],

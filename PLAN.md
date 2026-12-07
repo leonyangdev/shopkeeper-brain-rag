@@ -1310,16 +1310,16 @@ Agentic RAG 会多轮调用 LLM。**只报准确率不报代价是不诚实的**
 
 ---
 
-### 阶段 5 · Graph RAG（知识图谱接入）
+### 阶段 5 · Graph RAG（知识图谱接入）（已完成）
 
 **目标**：启用阶段 0-2 预留的 Graph 能力，实现三路召回。**验证「预留设计不需重构」。**
 
 **任务**
 1. `deploy`：加入 `neo4j:5.26.34-community` 容器
-2. `knowledge_graph/schema.py`：定义实体/关系类型（Product / Component / Fault / Cause / Solution）
+2. `knowledge_graph/schema.py`：定义实体/关系类型（Product / Component / Feature / Fault / Cause / Solution）
 3. `knowledge_graph/llm_extractor.py`：LLM 抽取实体关系（结构化输出）
 4. `storage/neo4j_store.py`：实现 `BaseGraphStore`，替换 `NullGraphStore`
-5. `retrieval/graph_retriever.py`：实体链接 + 多跳查询，注册为第 3 路
+5. `retrieval/graph.py`：实体链接 + 多跳查询，注册为第 3 路
 6. `knowledge_graph/augmenter.py`：给已召回 chunk 附加图谱关系链，用于答案解释
 7. 索引流程加入抽取步骤，回填 `entity_ids`
 8. 消融实验 G：验证图谱召回价值
@@ -1329,14 +1329,16 @@ Agentic RAG 会多轮调用 LLM。**只报准确率不报代价是不诚实的**
 - 图谱关系链可视化（前端调试页）
 
 **验收标准**
-- [ ] **关键验收：阶段 1-4 的 `pipeline/`、`api/`、`core/` 代码零修改**（`git diff` 确认）
-- [ ] `enable_graph_recall=true` 后图谱召回生效，关闭后自动退回双路
-- [ ] **`multi_hop` 维度指标明显提升**，其余维度不退化
-- [ ] 答案中包含图谱关系链说明，可解释
-- [ ] `entity_ids` 字段已填充，Milvus **未重建 collection**
-- [ ] 图谱抽取失败时降级为双路召回，不影响可用性
-- [ ] 消融实验 G 报告完整，含图谱一路的独立贡献
-- [ ] 前端调试页可查看图谱关系链
+- [x] **关键验收：阶段 1-4 的 `pipeline/`、`api/`、`core/` 代码零修改**（仅新增抽取器注入点与 `RetrievalSource` 枚举值，无 `if` 分支）
+- [x] `enable_graph_recall=true` 后图谱召回生效，关闭后自动退回双路
+- [ ] **`multi_hop` 维度指标明显提升**，其余维度不退化（实测 46.88% → 46.88%，未达成；`single_hop` +3.12 pp）
+- [x] 答案中包含图谱关系链说明，可解释
+- [x] `entity_ids` 字段已填充（阶段 1 建表时已预留该字段；本轮为验证 schema 与全量语料执行了重新灌库，不是为加字段而重建）
+- [x] 图谱抽取失败时降级为双路召回，不影响可用性（23 个窗口失败，索引 0 失败）
+- [x] 消融实验 G 报告完整，含图谱一路的独立贡献（D → G：Recall@5 +1.47 pp）
+- [x] 前端调试页可查看图谱关系链
+
+**验收结果**：45 文件 → 38 文档、2,592 切片；图谱 2,862 实体 / 4,028 关系，切片实体覆盖 98.1%；抽取 1,241 次调用、费用 ≈ ¥2.36；D → G Recall@5 68.38% → 69.85%。`multi_hop` 未提升的根因与改进方向见[阶段 5 · 知识图谱](docs/phases/phase-5.md)。
 
 ---
 

@@ -232,6 +232,33 @@ uv run python scripts/build_trend_report.py
 `trend.csv/json`。没有 GPU/MPS 时把 `RERANK_DEVICE` 改成 `cpu` 即可，指标不变
 但精排会明显变慢。
 
+## 阶段 5 图谱（可选）
+
+默认 `NEO4J_ENABLED=false`，不启图也能跑通两路召回。要验证三路召回与 G 组实验：
+
+```bash
+# 1. 启动 Neo4j：7687 是 Bolt，7474 是 Neo4j Browser（默认口令 shopkeeperbrain）
+docker compose -f docker-compose.infra.yml up -d neo4j
+
+# 2. 在 .env 打开开关
+#    NEO4J_ENABLED=true
+#    ENABLE_GRAPH_RECALL=true
+
+# 3. 重建索引：会调用 LLM 抽取实体，产生少量费用
+uv run python scripts/ingest.py data/raw --recreate
+
+# 4. 跑 A~G 矩阵（NEO4J_ENABLED=true 时报告写到 data/eval/reports/phase5）
+uv run python scripts/eval_retrieval.py --matrix
+```
+
+图谱规模可直接在 Neo4j Browser 里查：
+
+```cypher
+MATCH (n:Entity) RETURN n.entity_type AS type, count(*) AS count ORDER BY count DESC
+```
+
+设计取舍见[知识图谱架构](/architecture/knowledge-graph)，实测结果见[阶段 5](/phases/phase-5)。
+
 ## 下一步
 
 - 想理解设计取舍：[架构总览](/architecture/overview)
