@@ -177,7 +177,15 @@ export function describeError(error: unknown): string {
     const trace = error.traceId ? `（trace_id: ${error.traceId}）` : "";
     return `${error.message}${trace}`;
   }
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error) {
+    // 后端没启动、正在重启或端口不通时，浏览器抛出的是英文 TypeError
+    // （Chrome: "Failed to fetch"，Safari: "Load failed"）。原样展示会让
+    // 使用者以为检索逻辑失败，实际只是连不上服务。
+    if (/failed to fetch|load failed|networkerror/i.test(error.message)) {
+      return `无法连接后端服务（${API_BASE}），请确认服务已启动后重试`;
+    }
+    return error.message;
+  }
   return "未知错误";
 }
 

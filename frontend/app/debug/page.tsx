@@ -34,12 +34,11 @@ import { cn, formatDuration } from "@/lib/utils";
 
 type StageFrame = Extract<TraceFrame, { type: "stage" }>;
 
-const STAGE_LOCKED: Array<keyof AblationSwitches> = [
-  "enable_graph_recall",
-  "enable_self_correction",
-];
+const STAGE_LOCKED: Array<keyof AblationSwitches> = ["enable_self_correction"];
 
-const STORAGE_KEY = "shopkeeper:debug-switches";
+// v2：阶段 5 的图谱开关曾经被 UI 锁死并写进本地存储（恒为 false），
+// 旧 key 里的值会盖掉服务端刚打开的配置。换 key 让旧偏好一次性失效。
+const STORAGE_KEY = "shopkeeper:debug-switches:v2";
 
 export default function DebugPage() {
   const [query, setQuery] = useState("华为擎云 W515X 如何安装内存？");
@@ -67,29 +66,29 @@ export default function DebugPage() {
     // 开关是使用者的调试偏好，存到 localStorage，刷新或重开页面不用重勾。
     // 恢复放在挂载后而不是初始值里：客户端组件仍会先在服务端渲染一次，
     // 初始值读 localStorage 会造成 hydration 不一致。
+    // 以 /health 返回的 ablation 为基线，再用本地偏好覆盖。反过来会让
+    // 本地旧值盖掉服务端刚打开的开关（例如图谱召回），表现为「后端开了
+    // 但调试页请求里仍是 false」。
     const raw = window.localStorage.getItem(STORAGE_KEY);
+    let saved: {
+      switches?: Partial<AblationSwitches>;
+      generate?: boolean;
+    } | null = null;
     if (raw) {
       try {
-        const saved = JSON.parse(raw) as {
-          switches?: Partial<AblationSwitches>;
-          generate?: boolean;
-        };
-        const merged = { ...DEFAULT_ABLATION, ...saved.switches };
-        // 阶段 5/6 的开关在 UI 上锁死，脏数据不该把它们显示成已开启。
-        for (const key of STAGE_LOCKED) merged[key] = DEFAULT_ABLATION[key];
-        setSwitches(merged);
-        if (typeof saved.generate === "boolean") setGenerate(saved.generate);
-        setRestored(true);
-        return;
+        saved = JSON.parse(raw);
       } catch {
-        // 存储损坏时退回服务端默认值，不让调试页因为一条脏数据打不开。
+        // 存储损坏时只用服务端默认值，不让调试页因为一条脏数据打不开。
       }
     }
     getHealth()
       .then((data) => {
-        if (data.ablation) {
-          setSwitches({ ...DEFAULT_ABLATION, ...data.ablation });
-        }
+        const base = { ...DEFAULT_ABLATION, ...(data.ablation ?? {}) };
+        const merged = { ...base, ...(saved?.switches ?? {}) };
+        // 阶段 6 的开关在 UI 上锁死，脏数据不该把它显示成已开启。
+        for (const key of STAGE_LOCKED) merged[key] = DEFAULT_ABLATION[key];
+        setSwitches(merged);
+        if (typeof saved?.generate === "boolean") setGenerate(saved.generate);
       })
       .catch((cause) => setError(describeError(cause)))
       .finally(() => setRestored(true));

@@ -271,7 +271,7 @@ export const DEFAULT_ABLATION: AblationSwitches = {
   enable_hypothetical_document: false,
   enable_dense_recall: true,
   enable_sparse_recall: true,
-  enable_graph_recall: false,
+  enable_graph_recall: true,
   enable_fusion: true,
   enable_rerank: true,
   enable_self_correction: false,
