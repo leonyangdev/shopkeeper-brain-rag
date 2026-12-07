@@ -24,9 +24,24 @@ import type {
   UploadData,
 } from "@/lib/types";
 
-export const API_BASE = (
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
-).replace(/\/$/, "");
+// 未显式配置时按页面主机名推导后端地址：从局域网 IP 打开前端时，
+// `localhost` 指向的是访问者自己的设备，只有同源主机名才一定可达。
+// 部署到独立域名时用 NEXT_PUBLIC_API_BASE_URL 覆盖。
+const DEFAULT_API_PORT = "8000";
+
+function resolveApiBase(): string {
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  if (configured) return configured.replace(/\/$/, "");
+  if (typeof window !== "undefined") {
+    const { protocol, hostname } = window.location;
+    return `${protocol}//${hostname}:${DEFAULT_API_PORT}`;
+  }
+  // 服务端渲染阶段没有 location；该值不会出现在可见文案里，
+  // 客户端水合后会按真实主机名重新计算。
+  return `http://localhost:${DEFAULT_API_PORT}`;
+}
+
+export const API_BASE = resolveApiBase();
 
 export class ApiError extends Error {
   readonly code: string;

@@ -43,7 +43,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // API 文档入口的地址依赖运行时主机名（见 lib/api.ts），服务端渲染阶段
+  // 拿不到；先渲染占位，挂载后再填入，避免水合前后 href 不一致。
+  const [docsUrl, setDocsUrl] = useState("#");
   const { items, activeId, loading, error } = useConversations();
+
+  useEffect(() => {
+    setDocsUrl(`${API_BASE}/docs`);
+  }, []);
 
   // 列表来自后端，进入任意页面都先拉一次；并发调用在 store 内已合并。
   useEffect(() => {
@@ -199,7 +206,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="border-t border-border p-3">
           <a
-            href={`${API_BASE}/docs`}
+            href={docsUrl}
             target="_blank"
             rel="noreferrer"
             className="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-black/[0.04] hover:text-foreground"

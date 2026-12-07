@@ -112,6 +112,8 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.cors_origin_list,
+        # 局域网 IP 无法穷举，用私有网段正则兜住；公网来源仍走 allow_origins。
+        allow_origin_regex=resolved.cors_origin_regex or None,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
