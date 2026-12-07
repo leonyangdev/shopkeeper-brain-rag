@@ -1,0 +1,857 @@
+{
+  "generated_at": "2026-12-07T06:54:15.877532+00:00",
+  "eval_set": "data/eval/retrieval_set.jsonl",
+  "split": "all",
+  "top_k": 20,
+  "questions_total": 80,
+  "questions_scored": 68,
+  "groups": [
+    {
+      "key": "A_dense_baseline",
+      "label": "A = 稠密基线",
+      "baseline": null,
+      "report_path": "data/eval/reports/phase5/A_dense_baseline.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": false,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": false,
+        "enable_self_correction": false,
+        "enable_sparse_recall": false
+      },
+      "config_fingerprint": "b5c331cd",
+      "metrics": {
+        "recall": {
+          "1": 0.2132,
+          "3": 0.4951,
+          "5": 0.5662
+        },
+        "mrr_at_k": 0.4388,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.6471
+        },
+        "hit_k": 5,
+        "evaluated": 68,
+        "skipped": 12
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.125,
+            "3": 0.5,
+            "5": 0.5625
+          },
+          "mrr_at_k": 0.3212,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.5625
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2188,
+            "3": 0.4167,
+            "5": 0.5
+          },
+          "mrr_at_k": 0.5938,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8125
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.4167,
+            "3": 0.5833,
+            "5": 0.625
+          },
+          "mrr_at_k": 0.5813,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.6667
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.25,
+            "3": 0.5,
+            "5": 0.625
+          },
+          "mrr_at_k": 0.3854,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.625
+          },
+          "hit_k": 5,
+          "evaluated": 8,
+          "skipped": 0
+        },
+        "out_of_scope": {
+          "recall": {
+            "1": 0.0,
+            "3": 0.0,
+            "5": 0.0
+          },
+          "mrr_at_k": 0.0,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.0
+          },
+          "hit_k": 5,
+          "evaluated": 0,
+          "skipped": 12
+        }
+      },
+      "latency_ms": {
+        "mean": 39.0,
+        "p50": 38.5,
+        "p95": 44.3,
+        "max": 53.5
+      },
+      "graph": {
+        "questions_with_recall": 0,
+        "recall_rate": 0.0,
+        "mean_candidates": 0.0,
+        "paths_total": 0
+      }
+    },
+    {
+      "key": "B_sparse",
+      "label": "B = A + 稀疏召回",
+      "baseline": "A_dense_baseline",
+      "report_path": "data/eval/reports/phase5/B_sparse.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": false,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": false,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "6944e245",
+      "metrics": {
+        "recall": {
+          "1": 0.2132,
+          "3": 0.4877,
+          "5": 0.6127
+        },
+        "mrr_at_k": 0.4475,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.6912
+        },
+        "hit_k": 5,
+        "evaluated": 68,
+        "skipped": 12
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.125,
+            "3": 0.5,
+            "5": 0.6562
+          },
+          "mrr_at_k": 0.3315,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.6562
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2188,
+            "3": 0.3854,
+            "5": 0.4792
+          },
+          "mrr_at_k": 0.5839,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.4167,
+            "3": 0.5833,
+            "5": 0.6667
+          },
+          "mrr_at_k": 0.6022,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.25,
+            "3": 0.5,
+            "5": 0.625
+          },
+          "mrr_at_k": 0.4062,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.625
+          },
+          "hit_k": 5,
+          "evaluated": 8,
+          "skipped": 0
+        },
+        "out_of_scope": {
+          "recall": {
+            "1": 0.0,
+            "3": 0.0,
+            "5": 0.0
+          },
+          "mrr_at_k": 0.0,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.0
+          },
+          "hit_k": 5,
+          "evaluated": 0,
+          "skipped": 12
+        }
+      },
+      "latency_ms": {
+        "mean": 72.3,
+        "p50": 69.7,
+        "p95": 81.4,
+        "max": 90.1
+      },
+      "graph": {
+        "questions_with_recall": 0,
+        "recall_rate": 0.0,
+        "mean_candidates": 0.0,
+        "paths_total": 0
+      }
+    },
+    {
+      "key": "C_rrf",
+      "label": "C = B + RRF 融合",
+      "baseline": "B_sparse",
+      "report_path": "data/eval/reports/phase5/C_rrf.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": true,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": false,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "82dbd32f",
+      "metrics": {
+        "recall": {
+          "1": 0.1985,
+          "3": 0.5049,
+          "5": 0.6054
+        },
+        "mrr_at_k": 0.4367,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.6765
+        },
+        "hit_k": 5,
+        "evaluated": 68,
+        "skipped": 12
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.125,
+            "3": 0.5,
+            "5": 0.6562
+          },
+          "mrr_at_k": 0.3482,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.6562
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.1562,
+            "3": 0.3958,
+            "5": 0.4479
+          },
+          "mrr_at_k": 0.4986,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.6875
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.3333,
+            "3": 0.6667,
+            "5": 0.75
+          },
+          "mrr_at_k": 0.5861,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8333
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.375,
+            "3": 0.5,
+            "5": 0.5
+          },
+          "mrr_at_k": 0.4431,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.5
+          },
+          "hit_k": 5,
+          "evaluated": 8,
+          "skipped": 0
+        },
+        "out_of_scope": {
+          "recall": {
+            "1": 0.0,
+            "3": 0.0,
+            "5": 0.0
+          },
+          "mrr_at_k": 0.0,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.0
+          },
+          "hit_k": 5,
+          "evaluated": 0,
+          "skipped": 12
+        }
+      },
+      "latency_ms": {
+        "mean": 72.6,
+        "p50": 69.6,
+        "p95": 83.4,
+        "max": 96.2
+      },
+      "graph": {
+        "questions_with_recall": 0,
+        "recall_rate": 0.0,
+        "mean_candidates": 0.0,
+        "paths_total": 0
+      }
+    },
+    {
+      "key": "D_rerank",
+      "label": "D = C + 精排",
+      "baseline": "C_rrf",
+      "report_path": "data/eval/reports/phase5/D_rerank.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": true,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": true,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "57ca8bc2",
+      "metrics": {
+        "recall": {
+          "1": 0.3358,
+          "3": 0.5588,
+          "5": 0.6838
+        },
+        "mrr_at_k": 0.5557,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.7647
+        },
+        "hit_k": 5,
+        "evaluated": 68,
+        "skipped": 12
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.2812,
+            "3": 0.5625,
+            "5": 0.7812
+          },
+          "mrr_at_k": 0.474,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.7812
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2083,
+            "3": 0.4375,
+            "5": 0.4688
+          },
+          "mrr_at_k": 0.6011,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.5417,
+            "3": 0.6667,
+            "5": 0.75
+          },
+          "mrr_at_k": 0.6948,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8333
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.5,
+            "3": 0.625,
+            "5": 0.625
+          },
+          "mrr_at_k": 0.5833,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.625
+          },
+          "hit_k": 5,
+          "evaluated": 8,
+          "skipped": 0
+        },
+        "out_of_scope": {
+          "recall": {
+            "1": 0.0,
+            "3": 0.0,
+            "5": 0.0
+          },
+          "mrr_at_k": 0.0,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.0
+          },
+          "hit_k": 5,
+          "evaluated": 0,
+          "skipped": 12
+        }
+      },
+      "latency_ms": {
+        "mean": 2351.8,
+        "p50": 2280.7,
+        "p95": 2673.5,
+        "max": 5336.7
+      },
+      "graph": {
+        "questions_with_recall": 0,
+        "recall_rate": 0.0,
+        "mean_candidates": 0.0,
+        "paths_total": 0
+      }
+    },
+    {
+      "key": "E_query_rewrite",
+      "label": "E = D + 查询改写",
+      "baseline": "D_rerank",
+      "report_path": "data/eval/reports/phase5/E_query_rewrite.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": true,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": true,
+        "enable_rerank": true,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "fd175055",
+      "metrics": {
+        "recall": {
+          "1": 0.3358,
+          "3": 0.5686,
+          "5": 0.6912
+        },
+        "mrr_at_k": 0.5527,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.7794
+        },
+        "hit_k": 5,
+        "evaluated": 68,
+        "skipped": 12
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.2812,
+            "3": 0.5625,
+            "5": 0.7812
+          },
+          "mrr_at_k": 0.4717,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.7812
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2083,
+            "3": 0.4167,
+            "5": 0.5
+          },
+          "mrr_at_k": 0.5875,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8125
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.5417,
+            "3": 0.75,
+            "5": 0.75
+          },
+          "mrr_at_k": 0.7017,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8333
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.5,
+            "3": 0.625,
+            "5": 0.625
+          },
+          "mrr_at_k": 0.5833,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.625
+          },
+          "hit_k": 5,
+          "evaluated": 8,
+          "skipped": 0
+        },
+        "out_of_scope": {
+          "recall": {
+            "1": 0.0,
+            "3": 0.0,
+            "5": 0.0
+          },
+          "mrr_at_k": 0.0,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.0
+          },
+          "hit_k": 5,
+          "evaluated": 0,
+          "skipped": 12
+        }
+      },
+      "latency_ms": {
+        "mean": 4124.9,
+        "p50": 4025.5,
+        "p95": 5672.2,
+        "max": 6376.4
+      },
+      "graph": {
+        "questions_with_recall": 0,
+        "recall_rate": 0.0,
+        "mean_candidates": 0.0,
+        "paths_total": 0
+      }
+    },
+    {
+      "key": "F_hyde",
+      "label": "F = D + HyDE",
+      "baseline": "D_rerank",
+      "report_path": "data/eval/reports/phase5/F_hyde.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": true,
+        "enable_graph_recall": false,
+        "enable_hypothetical_document": true,
+        "enable_query_rewrite": false,
+        "enable_rerank": true,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "c2dcb2ad",
+      "metrics": {
+        "recall": {
+          "1": 0.3284,
+          "3": 0.5441,
+          "5": 0.6691
+        },
+        "mrr_at_k": 0.5368,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.75
+        },
+        "hit_k": 5,
+        "evaluated": 68,
+        "skipped": 12
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.3125,
+            "3": 0.5938,
+            "5": 0.8125
+          },
+          "mrr_at_k": 0.501,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8125
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.1771,
+            "3": 0.375,
+            "5": 0.4062
+          },
+          "mrr_at_k": 0.5281,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.6875
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.4583,
+            "3": 0.5833,
+            "5": 0.6667
+          },
+          "mrr_at_k": 0.6126,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.5,
+            "3": 0.625,
+            "5": 0.625
+          },
+          "mrr_at_k": 0.5833,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.625
+          },
+          "hit_k": 5,
+          "evaluated": 8,
+          "skipped": 0
+        },
+        "out_of_scope": {
+          "recall": {
+            "1": 0.0,
+            "3": 0.0,
+            "5": 0.0
+          },
+          "mrr_at_k": 0.0,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.0
+          },
+          "hit_k": 5,
+          "evaluated": 0,
+          "skipped": 12
+        }
+      },
+      "latency_ms": {
+        "mean": 10209.5,
+        "p50": 10279.8,
+        "p95": 13507.8,
+        "max": 16534.9
+      },
+      "graph": {
+        "questions_with_recall": 0,
+        "recall_rate": 0.0,
+        "mean_candidates": 0.0,
+        "paths_total": 0
+      }
+    },
+    {
+      "key": "G_graph",
+      "label": "G = D + 图谱召回",
+      "baseline": "D_rerank",
+      "report_path": "data/eval/reports/phase5/G_graph.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_fusion": true,
+        "enable_graph_recall": true,
+        "enable_hypothetical_document": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": true,
+        "enable_self_correction": false,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "15186a89",
+      "metrics": {
+        "recall": {
+          "1": 0.3358,
+          "3": 0.5588,
+          "5": 0.6985
+        },
+        "mrr_at_k": 0.5577,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.7794
+        },
+        "hit_k": 5,
+        "evaluated": 68,
+        "skipped": 12
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.2812,
+            "3": 0.5625,
+            "5": 0.8125
+          },
+          "mrr_at_k": 0.4813,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8125
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2083,
+            "3": 0.4375,
+            "5": 0.4688
+          },
+          "mrr_at_k": 0.5948,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.5417,
+            "3": 0.6667,
+            "5": 0.75
+          },
+          "mrr_at_k": 0.6948,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8333
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.5,
+            "3": 0.625,
+            "5": 0.625
+          },
+          "mrr_at_k": 0.5833,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.625
+          },
+          "hit_k": 5,
+          "evaluated": 8,
+          "skipped": 0
+        },
+        "out_of_scope": {
+          "recall": {
+            "1": 0.0,
+            "3": 0.0,
+            "5": 0.0
+          },
+          "mrr_at_k": 0.0,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.0
+          },
+          "hit_k": 5,
+          "evaluated": 0,
+          "skipped": 12
+        }
+      },
+      "latency_ms": {
+        "mean": 2595.0,
+        "p50": 2612.9,
+        "p95": 2943.1,
+        "max": 3154.3
+      },
+      "graph": {
+        "questions_with_recall": 75,
+        "recall_rate": 0.9375,
+        "mean_candidates": 18.45,
+        "paths_total": 3373
+      }
+    }
+  ]
+}

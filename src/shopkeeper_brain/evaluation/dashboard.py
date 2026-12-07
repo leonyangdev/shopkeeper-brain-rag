@@ -10,8 +10,9 @@ API 层通过它取数，不在路由里拼文件路径与字段名。
 - **时间轴顺序写在这里，而不是让前端猜**：哪个报告对应「加了稀疏召回」这类
   语义只有仓库维护者清楚，前端只负责画图。顺序一旦确定就不要随意调整，
   否则「第 3 步到第 4 步涨了多少」会跟着变。
-- **A 稠密基线标记 `rebaseline`**：它换了查询嵌入口径（CPU + ef=512），
-  不是技术增益。前端需要在图上断开或标注，避免把口径变化误读成提升。
+- **A 稠密基线标记 `rebaseline`**：阶段 5 全量重灌后重新测量（2,592 切片、
+  图谱 schema v2），与 v2.1 的差异包含语料重建，不是单纯的技术增益。
+  前端需要在图上断开或标注，避免把口径变化误读成提升。
 - **生成质量按「有无人审」区分**：v2.0 有人工判定可以算正确率，v2.1 全部
   「待复核」，只能看回答/拒答分布。把两者混成一个「准确率」会造假。
 - **按 mtime 缓存**：看板会被反复刷新，报告只有几十 KB，但每次都重新解析
@@ -28,7 +29,8 @@ from shopkeeper_brain.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-# 时间轴。顺序即展示顺序，前四项是版本/基线，A 起是阶段 3 的消融。
+# 时间轴。顺序即展示顺序，前两项是版本基线，A 起是阶段 3~5 的消融，
+# 全部取阶段 5 重灌后的报告，保证 A~G 之间同语料、同索引、可直接比较。
 # `config` 只写人能一眼看懂的组合，完整开关在 `ablation` 字段里。
 _STEPS: tuple[dict[str, Any], ...] = (
     {
@@ -49,16 +51,16 @@ _STEPS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "A_dense",
-        "report": "phase3/A_dense_baseline.json",
+        "report": "phase5/A_dense_baseline.json",
         "label": "A · 稠密基线",
         "group": "ablation",
         "config": "dense-only",
-        "notes": "重基线：CPU 查询嵌入 + ef=512，属于口径变化而非技术增益",
+        "notes": "全量重灌（45 文件 → 38 文档、2,592 切片）后的重基线，与 v2.1 的差异包含语料重建",
         "rebaseline": True,
     },
     {
         "key": "B_sparse",
-        "report": "phase3/B_sparse.json",
+        "report": "phase5/B_sparse.json",
         "label": "B · + 稀疏召回",
         "group": "ablation",
         "config": "dense + sparse（顺序拼接）",
@@ -66,7 +68,7 @@ _STEPS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "C_rrf",
-        "report": "phase3/C_rrf.json",
+        "report": "phase5/C_rrf.json",
         "label": "C · + RRF 融合",
         "group": "ablation",
         "config": "dense + sparse，RRF k=60",
@@ -74,16 +76,15 @@ _STEPS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "D_rerank",
-        "report": "phase3/D_rerank.json",
+        "report": "phase5/D_rerank.json",
         "label": "D · + BGE 精排",
         "group": "ablation",
         "config": "RRF 候选 50 → 精排输出 20",
-        "notes": "当前服务默认配置，也是后续阶段的对照基线",
-        "focus": True,
+        "notes": "阶段 5 的对照基线，G 组只比它多图谱召回一项",
     },
     {
         "key": "E_query_rewrite",
-        "report": "phase3/E_query_rewrite.json",
+        "report": "phase5/E_query_rewrite.json",
         "label": "E · D + 查询改写",
         "group": "ablation",
         "config": "D + LLM 查询改写",
@@ -91,11 +92,20 @@ _STEPS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "F_hyde",
-        "report": "phase3/F_hyde.json",
+        "report": "phase5/F_hyde.json",
         "label": "F · D + HyDE",
         "group": "ablation",
         "config": "D + 假设性文档",
         "notes": "从 D 分叉，与 E 互不叠加",
+    },
+    {
+        "key": "G_graph",
+        "report": "phase5/G_graph.json",
+        "label": "G · D + 图谱召回",
+        "group": "ablation",
+        "config": "D + 图谱多跳召回（2 跳，top-20）",
+        "notes": "单一变量：只比 D 多开图谱召回，衡量关系链的独立贡献",
+        "focus": True,
     },
 )
 
@@ -105,15 +115,8 @@ _GENERATION_FILES: tuple[tuple[str, str], ...] = (
 )
 
 # 后续阶段占位。状态只写「计划中」，不预填任何指标 —— 没跑过就没有数字。
+# 阶段 5 的图谱召回已由 G 组评测，不再登记为计划项。
 _ROADMAP: tuple[dict[str, str], ...] = (
-    {
-        "key": "graph_rag",
-        "label": "GraphRAG",
-        "stage": "阶段 5",
-        "status": "planned",
-        "switch": "enable_graph_recall",
-        "note": "设备-型号-故障码图谱与多跳召回，指标待建图后补测",
-    },
     {
         "key": "agentic_rag",
         "label": "Agentic RAG",
@@ -170,7 +173,12 @@ def build_dashboard(eval_dir: Path) -> dict[str, Any]:
     dashboard = {
         "generated_at": datetime.now(UTC).isoformat(),
         "eval_set": steps[0].get("eval_set", ""),
-        "questions": steps[0].get("questions", 0),
+        # 题数取聚焦步骤而非第一步：历史版本与当前评测集的计分题数可能不同，
+        # 头部展示当前口径才有意义。
+        "questions": next(
+            (step["questions"] for step in steps if step.get("focus")),
+            steps[-1]["questions"],
+        ),
         "focus_key": next(
             (step["key"] for step in steps if step.get("focus")), steps[-1]["key"]
         ),

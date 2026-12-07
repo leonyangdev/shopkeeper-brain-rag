@@ -58,12 +58,12 @@ def _report(recall_5: float, *, gaps: int = 0) -> dict:
 def _write_eval_dir(root: Path) -> Path:
     """写入两份检索报告与一份生成评测。"""
     reports = root / "reports"
-    (reports / "phase3").mkdir(parents=True)
+    (reports / "phase5").mkdir(parents=True)
     (root / "generation").mkdir()
     (reports / "baseline_phase2.json").write_text(
         json.dumps(_report(0.4, gaps=1)), encoding="utf-8"
     )
-    (reports / "phase3" / "D_rerank.json").write_text(
+    (reports / "phase5" / "D_rerank.json").write_text(
         json.dumps(_report(0.6)), encoding="utf-8"
     )
     (root / "generation" / "dev_v2.1.jsonl").write_text(
@@ -137,7 +137,7 @@ def test_metrics_endpoint_returns_dashboard(client: TestClient) -> None:
     body = response.json()
     assert body["code"] == "OK"
     assert [step["key"] for step in body["data"]["steps"]] == ["v2_0", "D_rerank"]
-    assert body["data"]["roadmap"][0]["key"] == "graph_rag"
+    assert body["data"]["roadmap"][0]["key"] == "agentic_rag"
 
 
 def test_metrics_endpoint_returns_404_when_dir_missing(tmp_path: Path) -> None:
