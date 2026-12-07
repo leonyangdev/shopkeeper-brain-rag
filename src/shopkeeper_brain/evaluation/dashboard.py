@@ -1,0 +1,302 @@
+"""指标看板的数据聚合。
+
+职责：把 `data/eval/reports/` 下的各版本检索报告、`data/eval/generation/`
+下的生成评测结果，整理成前端图表直接可用的结构。
+
+在分层中的位置：能力层 evaluation 的读侧模块，只读评测产物、不跑评测。
+API 层通过它取数，不在路由里拼文件路径与字段名。
+
+设计要点：
+- **时间轴顺序写在这里，而不是让前端猜**：哪个报告对应「加了稀疏召回」这类
+  语义只有仓库维护者清楚，前端只负责画图。顺序一旦确定就不要随意调整，
+  否则「第 3 步到第 4 步涨了多少」会跟着变。
+- **A 稠密基线标记 `rebaseline`**：它换了查询嵌入口径（CPU + ef=512），
+  不是技术增益。前端需要在图上断开或标注，避免把口径变化误读成提升。
+- **生成质量按「有无人审」区分**：v2.0 有人工判定可以算正确率，v2.1 全部
+  「待复核」，只能看回答/拒答分布。把两者混成一个「准确率」会造假。
+- **按 mtime 缓存**：看板会被反复刷新，报告只有几十 KB，但每次都重新解析
+  没有意义；文件一变（重新跑评测）缓存自然失效。
+"""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from shopkeeper_brain.exceptions import EvaluationError
+from shopkeeper_brain.utils.logging import get_logger
+
+logger = get_logger(__name__)
+
+# 时间轴。顺序即展示顺序，前四项是版本/基线，A 起是阶段 3 的消融。
+# `config` 只写人能一眼看懂的组合，完整开关在 `ablation` 字段里。
+_STEPS: tuple[dict[str, Any], ...] = (
+    {
+        "key": "v2_0",
+        "report": "baseline_phase2.json",
+        "label": "v2.0 · PyMuPDF + recursive",
+        "group": "version",
+        "config": "dense-only",
+        "notes": "历史基线：PyMuPDF 解析、recursive 500/80 切片、MPS 查询嵌入",
+    },
+    {
+        "key": "v2_1",
+        "report": "v2.1_common67.json",
+        "label": "v2.1 · MinerU + best_practice",
+        "group": "version",
+        "config": "dense-only",
+        "notes": "同时更换解析器与切片策略，衡量的是两变量合并效果",
+    },
+    {
+        "key": "A_dense",
+        "report": "phase3/A_dense_baseline.json",
+        "label": "A · 稠密基线",
+        "group": "ablation",
+        "config": "dense-only",
+        "notes": "重基线：CPU 查询嵌入 + ef=512，属于口径变化而非技术增益",
+        "rebaseline": True,
+    },
+    {
+        "key": "B_sparse",
+        "report": "phase3/B_sparse.json",
+        "label": "B · + 稀疏召回",
+        "group": "ablation",
+        "config": "dense + sparse（顺序拼接）",
+        "notes": "加入 BGE-M3 稀疏向量，验证词面匹配的独立贡献",
+    },
+    {
+        "key": "C_rrf",
+        "report": "phase3/C_rrf.json",
+        "label": "C · + RRF 融合",
+        "group": "ablation",
+        "config": "dense + sparse，RRF k=60",
+        "notes": "用排名倒数融合替代分数拼接，规避两路分数量纲不同",
+    },
+    {
+        "key": "D_rerank",
+        "report": "phase3/D_rerank.json",
+        "label": "D · + BGE 精排",
+        "group": "ablation",
+        "config": "RRF 候选 50 → 精排输出 20",
+        "notes": "当前服务默认配置，也是后续阶段的对照基线",
+        "focus": True,
+    },
+    {
+        "key": "E_query_rewrite",
+        "report": "phase3/E_query_rewrite.json",
+        "label": "E · D + 查询改写",
+        "group": "ablation",
+        "config": "D + LLM 查询改写",
+        "notes": "从 D 分叉，验证型号消歧对精确型号题的影响",
+    },
+    {
+        "key": "F_hyde",
+        "report": "phase3/F_hyde.json",
+        "label": "F · D + HyDE",
+        "group": "ablation",
+        "config": "D + 假设性文档",
+        "notes": "从 D 分叉，与 E 互不叠加",
+    },
+)
+
+_GENERATION_FILES: tuple[tuple[str, str], ...] = (
+    ("v2_0", "dev_phase2.jsonl"),
+    ("v2_1", "dev_v2.1.jsonl"),
+)
+
+# 后续阶段占位。状态只写「计划中」，不预填任何指标 —— 没跑过就没有数字。
+_ROADMAP: tuple[dict[str, str], ...] = (
+    {
+        "key": "graph_rag",
+        "label": "GraphRAG",
+        "stage": "阶段 5",
+        "status": "planned",
+        "switch": "enable_graph_recall",
+        "note": "设备-型号-故障码图谱与多跳召回，指标待建图后补测",
+    },
+    {
+        "key": "agentic_rag",
+        "label": "Agentic RAG",
+        "stage": "阶段 6",
+        "status": "planned",
+        "switch": "enable_self_correction",
+        "note": "自修正回环与工具调用，指标待流程稳定后补测",
+    },
+)
+
+_REVIEWED_JUDGEMENTS = {"正确", "部分正确", "错误", "拒答"}
+
+# 缓存：(签名, 结果)。签名取所有参与文件的 mtime，文件一变就重算。
+_cache: tuple[tuple[float, ...], dict[str, Any]] | None = None
+
+
+def build_dashboard(eval_dir: Path) -> dict[str, Any]:
+    """汇总指标看板数据。
+
+    Args:
+        eval_dir: 评测目录（含 `reports/` 与 `generation/`）。
+
+    Returns:
+        可直接序列化的看板数据。
+
+    Raises:
+        EvaluationError: 一份报告都读不到，说明还没跑过评测。
+    """
+    report_dir = eval_dir / "reports"
+    generation_dir = eval_dir / "generation"
+
+    candidates = [report_dir / item["report"] for item in _STEPS]
+    candidates += [generation_dir / name for _, name in _GENERATION_FILES]
+    signature = tuple(path.stat().st_mtime for path in candidates if path.exists())
+
+    global _cache
+    if _cache is not None and _cache[0] == signature:
+        return _cache[1]
+
+    steps: list[dict[str, Any]] = []
+    for item in _STEPS:
+        path = report_dir / item["report"]
+        if not path.exists():
+            continue
+        report = _read_json(path)
+        steps.append(_to_step(item, report))
+
+    if not steps:
+        raise EvaluationError(
+            f"没有找到任何评测报告：{report_dir}。"
+            "先运行 scripts/eval_retrieval.py 生成报告。"
+        )
+
+    dashboard = {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "eval_set": steps[0].get("eval_set", ""),
+        "questions": steps[0].get("questions", 0),
+        "focus_key": next(
+            (step["key"] for step in steps if step.get("focus")), steps[-1]["key"]
+        ),
+        "steps": steps,
+        "generation": _build_generation(generation_dir),
+        "roadmap": [dict(item) for item in _ROADMAP],
+    }
+    _cache = (signature, dashboard)
+    logger.info(
+        "指标看板已聚合", steps=len(steps), generation=len(dashboard["generation"])
+    )
+    return dashboard
+
+
+def _to_step(item: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
+    """单份检索报告 → 时间轴节点。"""
+    metrics = report.get("metrics") or {}
+    overall = metrics.get("overall") or {}
+    recall = overall.get("recall") or {}
+    hit_rate = overall.get("hit_rate") or {}
+    pipeline = report.get("pipeline_config") or {}
+
+    by_dimension: dict[str, Any] = {}
+    for dimension, bundle in (metrics.get("by_dimension") or {}).items():
+        bundle = bundle or {}
+        if not bundle.get("evaluated"):
+            # out_of_scope 没有黄金 chunk，检索指标无定义；保留题数但不给数字。
+            by_dimension[dimension] = {"evaluated": 0}
+            continue
+        by_dimension[dimension] = {
+            "evaluated": bundle.get("evaluated", 0),
+            "recall_5": round(float((bundle.get("recall") or {}).get("5", 0)) * 100, 2),
+            "recall_1": round(float((bundle.get("recall") or {}).get("1", 0)) * 100, 2),
+            "mrr_at_10": round(float(bundle.get("mrr_at_k", 0)), 4),
+            "hit_rate_5": round(
+                float((bundle.get("hit_rate") or {}).get("5", 0)) * 100, 2
+            ),
+        }
+
+    return {
+        "key": item["key"],
+        "label": item["label"],
+        "group": item["group"],
+        "config": item["config"],
+        "notes": item["notes"],
+        "rebaseline": bool(item.get("rebaseline", False)),
+        "focus": bool(item.get("focus", False)),
+        "questions": int(report.get("questions_scored", 0)),
+        "skipped_no_gold": int(report.get("questions_skipped_no_gold", 0)),
+        "eval_set": report.get("eval_set", ""),
+        "generated_at": report.get("generated_at", ""),
+        "config_fingerprint": report.get("config_fingerprint", ""),
+        # 百分比统一在能力层换算：前端只负责画，避免两处各写一遍 ×100。
+        "recall": {
+            "1": round(float(recall.get("1", 0)) * 100, 2),
+            "3": round(float(recall.get("3", 0)) * 100, 2),
+            "5": round(float(recall.get("5", 0)) * 100, 2),
+        },
+        "mrr_at_10": round(float(overall.get("mrr_at_k", 0)), 4),
+        "hit_rate_5": round(float(hit_rate.get("5", 0)) * 100, 2),
+        "latency": {
+            "mean": float((report.get("latency_ms") or {}).get("mean", 0)),
+            "p50": float((report.get("latency_ms") or {}).get("p50", 0)),
+            "p95": float((report.get("latency_ms") or {}).get("p95", 0)),
+            "max": float((report.get("latency_ms") or {}).get("max", 0)),
+        },
+        "by_dimension": by_dimension,
+        "ablation": report.get("ablation_config") or {},
+        "pipeline": {
+            "parser": pipeline.get("parser_strategy") or "pymupdf",
+            "chunk_strategy": pipeline.get("chunk_strategy") or "recursive",
+            "chunk_size": pipeline.get("chunk_size") or 500,
+            "chunk_overlap": pipeline.get("chunk_overlap") or 80,
+            "embedding": pipeline.get("embedding_model") or "BAAI/bge-m3",
+            "reranker": pipeline.get("reranker_model") or "",
+            "rrf_k": pipeline.get("rrf_k", ""),
+            "top_k": report.get("top_k", 20),
+        },
+        "annotation_gaps": report.get("annotation_gaps") or [],
+    }
+
+
+def _build_generation(generation_dir: Path) -> list[dict[str, Any]]:
+    """两版生成评测 → 回答行为与（有则）人工判定分布。"""
+    stats: list[dict[str, Any]] = []
+    for key, file_name in _GENERATION_FILES:
+        path = generation_dir / file_name
+        if not path.exists():
+            continue
+        rows = [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        if not rows:
+            continue
+        answered = sum(1 for row in rows if row.get("status") == "answered")
+        refused = sum(1 for row in rows if row.get("status") == "refused")
+        judgements: dict[str, int] = {}
+        for row in rows:
+            judgement = str(row.get("judgement") or "").strip()
+            if judgement:
+                judgements[judgement] = judgements.get(judgement, 0) + 1
+        latencies = [float(row.get("elapsed_ms") or 0) for row in rows]
+        citations = [len(row.get("citations") or []) for row in rows]
+        stats.append(
+            {
+                "key": key,
+                "label": "v2.0" if key == "v2_0" else "v2.1",
+                "total": len(rows),
+                "answered": answered,
+                "refused": refused,
+                "refusal_rate": round(refused / len(rows) * 100, 2),
+                "avg_latency_ms": round(sum(latencies) / len(latencies), 1),
+                "avg_citations": round(sum(citations) / len(citations), 2),
+                "judgements": judgements,
+                # 全部「待复核」时不能算正确率，前端据此隐藏准确率卡片。
+                "reviewed": any(j in _REVIEWED_JUDGEMENTS for j in judgements),
+            }
+        )
+    return stats
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    """读取一份 JSON 报告。"""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise EvaluationError(f"读取评测报告失败：{path}：{error}") from error

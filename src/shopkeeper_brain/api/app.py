@@ -27,6 +27,7 @@ from shopkeeper_brain.api.routers import (
     conversations,
     documents,
     health,
+    metrics,
     retrieve,
 )
 from shopkeeper_brain.config.settings import Settings, get_settings
@@ -54,6 +55,10 @@ OPENAPI_TAGS = [
     {
         "name": "对话记录",
         "description": "对话会话与消息的持久化读写，供侧边栏历史列表使用。",
+    },
+    {
+        "name": "指标报告",
+        "description": "汇总历次评测的检索与生成指标，只读已归档报告。",
     },
 ]
 
@@ -127,6 +132,7 @@ def create_app(
     app.include_router(chat.router, prefix="/api/v1")
     app.include_router(retrieve.router, prefix="/api/v1")
     app.include_router(conversations.router, prefix="/api/v1")
+    app.include_router(metrics.router, prefix="/api/v1")
     return app
 
 

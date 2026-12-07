@@ -1,0 +1,151 @@
+"""指标看板聚合与路由的契约测试。
+
+重点验证：时间轴顺序、百分比换算、未复核版本不算正确率、缺报告时的错误壳。
+用临时目录构造最小报告，避免依赖真实评测产物。
+"""
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from shopkeeper_brain.api.app import create_app
+from shopkeeper_brain.config.settings import Settings, get_settings
+from shopkeeper_brain.evaluation.dashboard import build_dashboard
+from shopkeeper_brain.exceptions import EvaluationError
+
+
+def _report(recall_5: float, *, gaps: int = 0) -> dict:
+    """构造一份结构完整的最小检索报告。"""
+    return {
+        "generated_at": "2026-12-06T00:00:00+00:00",
+        "eval_set": "data/eval/retrieval_set.jsonl",
+        "top_k": 20,
+        "questions_scored": 67,
+        "questions_skipped_no_gold": gaps,
+        "annotation_gaps": [{"id": "q068"}] if gaps else [],
+        "ablation_config": {"enable_dense_recall": True},
+        "config_fingerprint": "abc12345",
+        "pipeline_config": {"parser_strategy": "mineru", "chunk_size": 300},
+        "metrics": {
+            "overall": {
+                "recall": {"1": recall_5 / 2, "3": recall_5 * 0.8, "5": recall_5},
+                "mrr_at_k": 0.5,
+                "hit_rate": {"5": 0.75},
+                "evaluated": 67,
+            },
+            "by_dimension": {
+                "single_hop": {
+                    "recall": {"1": 0.1, "3": 0.2, "5": 0.3},
+                    "mrr_at_k": 0.25,
+                    "hit_rate": {"5": 0.4},
+                    "evaluated": 32,
+                },
+                "out_of_scope": {
+                    "recall": {"1": 0.0, "3": 0.0, "5": 0.0},
+                    "mrr_at_k": 0.0,
+                    "hit_rate": {"5": 0.0},
+                    "evaluated": 0,
+                },
+            },
+        },
+        "latency_ms": {"mean": 10.0, "p50": 9.0, "p95": 20.0, "max": 30.0},
+    }
+
+
+def _write_eval_dir(root: Path) -> Path:
+    """写入两份检索报告与一份生成评测。"""
+    reports = root / "reports"
+    (reports / "phase3").mkdir(parents=True)
+    (root / "generation").mkdir()
+    (reports / "baseline_phase2.json").write_text(
+        json.dumps(_report(0.4, gaps=1)), encoding="utf-8"
+    )
+    (reports / "phase3" / "D_rerank.json").write_text(
+        json.dumps(_report(0.6)), encoding="utf-8"
+    )
+    (root / "generation" / "dev_v2.1.jsonl").write_text(
+        "\n".join(
+            json.dumps({"status": "answered", "judgement": "待复核"}) for _ in range(3)
+        ),
+        encoding="utf-8",
+    )
+    return root
+
+
+def test_dashboard_orders_steps_and_scales_percentages(tmp_path: Path) -> None:
+    """时间轴按配置顺序输出，百分比乘 100，缺失步骤直接跳过。"""
+    dashboard = build_dashboard(_write_eval_dir(tmp_path))
+
+    keys = [step["key"] for step in dashboard["steps"]]
+    assert keys == ["v2_0", "D_rerank"]
+    assert dashboard["steps"][0]["rebaseline"] is False
+    assert dashboard["steps"][1]["recall"]["5"] == 60.0
+    assert dashboard["steps"][1]["latency"]["p95"] == 20.0
+    assert dashboard["focus_key"] == "D_rerank"
+
+
+def test_dashboard_marks_unreviewed_generation(tmp_path: Path) -> None:
+    """全是「待复核」时 reviewed 必须为 False，前端据此隐藏正确率。"""
+    dashboard = build_dashboard(_write_eval_dir(tmp_path))
+
+    generation = dashboard["generation"][0]
+    assert generation["refused"] == 0
+    assert generation["reviewed"] is False
+
+
+def test_dimension_without_gold_keeps_only_count(tmp_path: Path) -> None:
+    """out_of_scope 没有黄金 chunk，不能输出 0 分误导读者。"""
+    dashboard = build_dashboard(_write_eval_dir(tmp_path))
+
+    dimension = dashboard["steps"][1]["by_dimension"]["out_of_scope"]
+    assert dimension == {"evaluated": 0}
+
+
+def test_dashboard_raises_when_no_report(tmp_path: Path) -> None:
+    """一份报告都没有时必须报错，而不是返回空图表。"""
+    with pytest.raises(EvaluationError):
+        build_dashboard(tmp_path)
+
+
+class _FakeContainer:
+    """只暴露看板路由用到的配置。"""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    eval_dir = _write_eval_dir(tmp_path)
+    settings = get_settings().model_copy(update={"eval_dir": eval_dir})
+    app = create_app(settings, container=_FakeContainer(settings))
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        yield test_client
+
+
+def test_metrics_endpoint_returns_dashboard(client: TestClient) -> None:
+    """接口返回统一壳与完整字段。"""
+    response = client.get("/api/v1/metrics")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["code"] == "OK"
+    assert [step["key"] for step in body["data"]["steps"]] == ["v2_0", "D_rerank"]
+    assert body["data"]["roadmap"][0]["key"] == "graph_rag"
+
+
+def test_metrics_endpoint_returns_404_when_dir_missing(tmp_path: Path) -> None:
+    """评测目录不存在时给出 404 与可操作的提示。"""
+    settings = get_settings().model_copy(update={"eval_dir": tmp_path / "nope"})
+    app = create_app(settings, container=_FakeContainer(settings))
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        response = test_client.get("/api/v1/metrics")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "METRICS_NOT_FOUND"

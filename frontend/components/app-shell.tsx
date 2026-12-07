@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BarChart3,
   ExternalLink,
   FileText,
   Menu,
@@ -26,6 +27,7 @@ import { cn } from "@/lib/utils";
 const WORKSPACE_ITEMS = [
   { href: "/documents", label: "文档管理", icon: FileText },
   { href: "/debug", label: "检索调试", icon: SlidersHorizontal },
+  { href: "/metrics", label: "指标报告", icon: BarChart3 },
 ];
 
 /**

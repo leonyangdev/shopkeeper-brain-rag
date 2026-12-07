@@ -19,6 +19,7 @@ import type {
   DocumentDetailData,
   DocumentListData,
   HealthData,
+  MetricsData,
   ReplaceMessagesData,
   RetrieveData,
   UploadData,
@@ -229,4 +230,9 @@ export async function deleteConversation(
     `/api/v1/conversations/${encodeURIComponent(conversationId)}`,
     { method: "DELETE" },
   );
+}
+
+/** 指标看板数据。只读已归档的评测报告，不会触发重新评测。 */
+export async function getMetrics(): Promise<MetricsData> {
+  return request<MetricsData>("/api/v1/metrics");
 }

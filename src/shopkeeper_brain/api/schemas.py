@@ -207,6 +207,106 @@ class ReplaceMessagesData(BaseModel):
     message_count: int
 
 
+class LatencyStats(BaseModel):
+    """检索延迟分位。单位毫秒。"""
+
+    mean: float
+    p50: float
+    p95: float
+    max: float
+
+
+class DimensionMetrics(BaseModel):
+    """单个维度的检索指标。百分比字段已换算为 0~100。"""
+
+    evaluated: int
+    recall_1: float | None = None
+    recall_5: float | None = None
+    mrr_at_10: float | None = None
+    hit_rate_5: float | None = None
+
+
+class PipelineSnapshot(BaseModel):
+    """非消融的流水线配置。与消融开关分开，才能解释「换了切片策略」这类差异。"""
+
+    parser: str
+    chunk_strategy: str
+    chunk_size: int
+    chunk_overlap: int
+    embedding: str
+    reranker: str
+    rrf_k: int | str
+    top_k: int
+
+
+class MetricStep(BaseModel):
+    """时间轴上的一个版本或消融步骤。"""
+
+    key: str
+    label: str
+    group: str
+    config: str
+    notes: str
+    # 口径变化（而非技术增益）的步骤为 True，前端会在图上断开或标注。
+    rebaseline: bool
+    focus: bool
+    questions: int
+    skipped_no_gold: int
+    eval_set: str
+    generated_at: str
+    config_fingerprint: str
+    recall: dict[str, float]
+    mrr_at_10: float
+    hit_rate_5: float
+    latency: LatencyStats
+    by_dimension: dict[str, DimensionMetrics]
+    ablation: dict[str, bool]
+    pipeline: PipelineSnapshot
+    annotation_gaps: list[dict[str, Any]]
+
+
+class GenerationStats(BaseModel):
+    """生成评测的回答行为统计。
+
+    `reviewed` 为 False 表示该版本尚未人工判定，`judgements` 里只有
+    「待复核」，此时不能计算正确率。
+    """
+
+    key: str
+    label: str
+    total: int
+    answered: int
+    refused: int
+    refusal_rate: float
+    avg_latency_ms: float
+    avg_citations: float
+    judgements: dict[str, int]
+    reviewed: bool
+
+
+class RoadmapItem(BaseModel):
+    """后续阶段占位。未评测，因此没有指标字段。"""
+
+    key: str
+    label: str
+    stage: str
+    status: str
+    switch: str
+    note: str
+
+
+class MetricsData(BaseModel):
+    """指标看板的完整数据。"""
+
+    generated_at: str
+    eval_set: str
+    questions: int
+    focus_key: str
+    steps: list[MetricStep]
+    generation: list[GenerationStats]
+    roadmap: list[RoadmapItem]
+
+
 class ChatMessageIn(BaseModel):
     """AI SDK 的 UIMessage 精简结构。
 

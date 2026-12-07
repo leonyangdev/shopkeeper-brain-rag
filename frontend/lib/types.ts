@@ -160,6 +160,89 @@ export interface ReplaceMessagesData {
   message_count: number;
 }
 
+/** ── 指标看板 ── */
+
+export interface LatencyStats {
+  mean: number;
+  p50: number;
+  p95: number;
+  max: number;
+}
+
+export interface DimensionMetrics {
+  evaluated: number;
+  recall_1?: number;
+  recall_5?: number;
+  mrr_at_10?: number;
+  hit_rate_5?: number;
+}
+
+export interface PipelineSnapshot {
+  parser: string;
+  chunk_strategy: string;
+  chunk_size: number;
+  chunk_overlap: number;
+  embedding: string;
+  reranker: string;
+  rrf_k: number | string;
+  top_k: number;
+}
+
+export interface MetricStep {
+  key: string;
+  label: string;
+  group: "version" | "ablation";
+  config: string;
+  notes: string;
+  rebaseline: boolean;
+  focus: boolean;
+  questions: number;
+  skipped_no_gold: number;
+  eval_set: string;
+  generated_at: string;
+  config_fingerprint: string;
+  recall: Record<"1" | "3" | "5", number>;
+  mrr_at_10: number;
+  hit_rate_5: number;
+  latency: LatencyStats;
+  by_dimension: Record<string, DimensionMetrics>;
+  ablation: Record<string, boolean>;
+  pipeline: PipelineSnapshot;
+  annotation_gaps: Array<Record<string, unknown>>;
+}
+
+export interface GenerationStats {
+  key: string;
+  label: string;
+  total: number;
+  answered: number;
+  refused: number;
+  refusal_rate: number;
+  avg_latency_ms: number;
+  avg_citations: number;
+  judgements: Record<string, number>;
+  reviewed: boolean;
+}
+
+export interface RoadmapItem {
+  key: string;
+  label: string;
+  stage: string;
+  status: string;
+  switch: string;
+  note: string;
+}
+
+export interface MetricsData {
+  generated_at: string;
+  eval_set: string;
+  questions: number;
+  focus_key: string;
+  steps: MetricStep[];
+  generation: GenerationStats[];
+  roadmap: RoadmapItem[];
+}
+
 export interface AblationSwitches {
   enable_query_rewrite: boolean;
   enable_hypothetical_document: boolean;

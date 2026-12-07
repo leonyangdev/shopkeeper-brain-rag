@@ -247,6 +247,9 @@ class Settings(BaseSettings):
     # 上传文件的落盘目录。必须与 data/raw 分开：data/raw 是人工维护的语料，
     # 上传目录是运行时数据，混在一起会让「重建索引」意外把用户上传的文件一起扫进去。
     upload_dir: Path = Path("data/uploads")
+    # 评测产物目录（reports/ 与 generation/）。指标看板只读这里，
+    # 不重新跑评测 —— 页面刷新不应该触发一次几分钟的检索。
+    eval_dir: Path = Path("data/eval")
     max_upload_mb: int = Field(default=100, gt=0)
 
     @property
