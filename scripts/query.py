@@ -112,6 +112,7 @@ def build_pipeline(
         temperature=settings.llm_temperature,
         max_tokens=settings.llm_max_tokens,
         timeout_seconds=settings.llm_timeout_seconds,
+        enable_thinking=settings.llm_enable_thinking,
     )
     generator = AnswerGenerator(
         llm,

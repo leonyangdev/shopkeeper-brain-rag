@@ -41,6 +41,7 @@ class LiteLLMClient(BaseLLM):
         temperature: float = 0.1,
         max_tokens: int | None = None,
         timeout_seconds: float = 60.0,
+        enable_thinking: bool = True,
     ) -> None:
         """初始化。
 
@@ -53,6 +54,8 @@ class LiteLLMClient(BaseLLM):
             temperature: 默认采样温度。低温度让答案更稳定，便于评测复现。
             max_tokens: 默认输出上限。为 None 时由服务端决定。
             timeout_seconds: 单次请求超时时间。
+            enable_thinking: 是否允许模型进入思考模式。推理模型的思考
+                token 计入 max_tokens，关闭后同一请求耗时可降一半以上。
         """
         self._provider = provider
         self._model = model
@@ -61,6 +64,7 @@ class LiteLLMClient(BaseLLM):
         self._temperature = temperature
         self._max_tokens = max_tokens
         self._timeout_seconds = timeout_seconds
+        self._enable_thinking = enable_thinking
         self._module: object | None = None
 
     def _ensure_module(self) -> object:
@@ -87,8 +91,16 @@ class LiteLLMClient(BaseLLM):
 
     @property
     def model_name(self) -> str:
-        """litellm 实际使用的模型标识。"""
-        if "/" in self._model:
+        """litellm 实际使用的模型标识。
+
+        只有斜杠前的片段确实是 litellm 认识的 provider 时才视为「已带前缀」。
+        不能仅凭「含斜杠」判断 —— 硅基流动等厂商的模型 ID 自带厂牌斜杠
+        （如 `XingChenAGI/Xing4.1-Preview`），误判会让 litellm 把
+        `XingChenAGI` 当成 provider 并报 `LLM Provider NOT provided`。
+        """
+        prefix, _, _ = self._model.partition("/")
+        providers = set(getattr(self._ensure_module(), "provider_list", ()))
+        if "/" in self._model and prefix in providers:
             return self._model
         return f"{self._provider}/{self._model}"
 
@@ -219,6 +231,14 @@ class LiteLLMClient(BaseLLM):
             kwargs["api_key"] = self._api_key
         if self._base_url:
             kwargs["api_base"] = self._base_url
+        if not self._enable_thinking:
+            # 关闭思考模式。各厂商参数名不统一：Qwen/DeepSeek 系认
+            # `enable_thinking`，星辰等只认 `thinking.type`。两个都传，
+            # OpenAI 兼容服务会忽略不认识的字段，实测两种写法均生效。
+            kwargs["extra_body"] = {
+                "enable_thinking": False,
+                "thinking": {"type": "disabled"},
+            }
         return kwargs
 
 
