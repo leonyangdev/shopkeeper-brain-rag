@@ -314,6 +314,12 @@ class ApiContainer:
             context_top_k=context_top_k,
             tenant_id=self._settings.default_tenant_id,
             evidence_budget=self._settings.evidence_budget,
+            max_retry=self._settings.max_retry,
+            context_quality_threshold=self._settings.context_quality_threshold,
+            context_quality_min_strength=self._settings.context_quality_min_strength,
+            context_quality_min_coverage=self._settings.context_quality_min_coverage,
+            grounding_min_overlap=self._settings.grounding_min_overlap,
+            history_turns=self._settings.agent_history_turns,
         )
 
     def _build_image_enricher(self) -> ImageEnricher | None:

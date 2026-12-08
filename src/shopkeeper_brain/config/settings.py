@@ -270,8 +270,21 @@ class Settings(BaseSettings):
     graph_extract_cache_dir: Path = Path("data/graph_cache")
 
     # ── 自修正（阶段 6 启用） ──
+    # 重试次数与质量阈值共同决定「环」的成本：每多一次重试就多一次改写调用
+    # 与一轮检索。默认 2 次是「够修正一次查询偏差」与「不会让延迟翻几倍」
+    # 的折中；调大前先看报告里的平均 LLM 调用次数与 P95 延迟。
     max_retry: int = Field(default=2, ge=0)
     context_quality_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    # 精排首条分数与查询词项覆盖率各自的下限。综合分够但其中一项塌掉，
+    # 说明「要么没有一段真正相关，要么问的型号根本没出现」，都应该重试。
+    context_quality_min_strength: float = Field(default=0.35, ge=0.0, le=1.0)
+    context_quality_min_coverage: float = Field(default=0.3, ge=0.0, le=1.0)
+    # 答案与上下文的词项重合度下限。低于它只记告警、不重答 ——
+    # 答案已经流式输出，退回去重答会让用户看到两套矛盾的文本。
+    grounding_min_overlap: float = Field(default=0.3, ge=0.0, le=1.0)
+    # 多轮记忆保留的轮数（一轮 = 一问一答）。追问只需要最近几轮，
+    # 更早的内容对改写没有帮助，却会撑长 Prompt 并抬高成本。
+    agent_history_turns: int = Field(default=3, ge=0)
 
     # ── 评测 ──
     eval_set_path: Path = Path("data/eval/retrieval_set.jsonl")
