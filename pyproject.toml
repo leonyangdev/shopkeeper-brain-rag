@@ -32,6 +32,7 @@ dependencies = [
     "sqlalchemy>=2.0",
     "psycopg[binary]>=3.1",
     "neo4j>=6.4,<7",
+    "langgraph==1.2.25",
 ]
 
 [dependency-groups]
