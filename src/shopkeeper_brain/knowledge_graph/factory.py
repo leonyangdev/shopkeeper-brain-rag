@@ -29,6 +29,7 @@ from shopkeeper_brain.knowledge_graph.null_extractor import NullEntityExtractor
 from shopkeeper_brain.knowledge_graph.persisting_extractor import (
     PersistingEntityExtractor,
 )
+from shopkeeper_brain.knowledge_graph.rule_extractor import RuleEntityExtractor
 from shopkeeper_brain.storage.factory import get_graph_store
 
 
@@ -87,11 +88,15 @@ def get_entity_extractor(settings: Settings | None = None) -> BaseEntityExtracto
         `PersistingEntityExtractor`。
 
     Raises:
-        ConfigError: 启用了图谱但没有可用的 LLM 配置。
+        ConfigError: 显式选择 LLM 抽取但没有可用的模型配置，或图存储配置无效。
     """
     resolved = settings or get_settings()
     if not resolved.neo4j_enabled:
         return NullEntityExtractor()
+    if resolved.graph_extract_strategy == "rules":
+        return PersistingEntityExtractor(
+            RuleEntityExtractor(), get_graph_store(resolved)
+        )
 
     model = resolved.graph_extract_model or resolved.llm_model
     if not model:

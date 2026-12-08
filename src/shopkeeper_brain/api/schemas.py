@@ -60,6 +60,11 @@ class AblationOverrides(BaseModel):
     enable_fusion: bool | None = None
     enable_rerank: bool | None = None
     enable_self_correction: bool | None = None
+    enable_hop_aware_reranking: bool | None = None
+    enable_graph_score_fusion: bool | None = None
+    enable_dynamic_top_k: bool | None = None
+    enable_iterative_retrieval: bool | None = None
+    enable_evidence_completion: bool | None = None
 
     def updates(self) -> dict[str, bool]:
         """只返回被显式设置的开关。"""
@@ -224,6 +229,8 @@ class DimensionMetrics(BaseModel):
     recall_5: float | None = None
     mrr_at_10: float | None = None
     hit_rate_5: float | None = None
+    # 前 5 条上下文是否覆盖全部黄金切片。旧报告没有该指标时为 None。
+    complete_evidence_5: float | None = None
 
 
 class PipelineSnapshot(BaseModel):
@@ -258,6 +265,7 @@ class MetricStep(BaseModel):
     recall: dict[str, float]
     mrr_at_10: float
     hit_rate_5: float
+    complete_evidence_5: float | None = None
     latency: LatencyStats
     by_dimension: dict[str, DimensionMetrics]
     ablation: dict[str, bool]

@@ -24,6 +24,7 @@
   记录到报告并继续，最后统一输出。
 """
 
+import json
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, replace
@@ -445,7 +446,20 @@ class IndexingPipeline:
         # 实体抽取在切片之后、写库之前。阶段 1 的 NullEntityExtractor 返回
         # 等长空结果，entity_ids 写空元组；阶段 5 换成真实实现时，
         # 这段代码与存储 schema 都不需要改。
-        extractions = self._entity_extractor.extract_batch(chunks)
+        # 让图谱复用去重后已确认的全部型号，避免只按代表文件名猜一个型号。
+        models = json.dumps(metadata.product_models, ensure_ascii=False)
+        extractions = self._entity_extractor.extract_batch(
+            [
+                replace(
+                    chunk,
+                    metadata=replace(
+                        chunk.metadata,
+                        extra={**chunk.metadata.extra, "product_models": models},
+                    ),
+                )
+                for chunk in chunks
+            ]
+        )
         self._dump_stage(
             dump_dir,
             "05_extractions.json",

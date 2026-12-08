@@ -97,6 +97,11 @@ def build_report(
     # 关系链」，才能判断这一路的真实价值。
     graph_outcomes = [outcome for outcome in outcomes if outcome.graph_candidates > 0]
     graph_paths_total = sum(outcome.graph_paths for outcome in outcomes)
+    multi_hop = [
+        outcome
+        for outcome in outcomes
+        if outcome.dimension == "multi_hop" and outcome.is_scored
+    ]
 
     return {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -141,6 +146,46 @@ def build_report(
                 else 0.0
             ),
             "paths_total": graph_paths_total,
+        },
+        "multi_hop_evidence": {
+            "complete_context_questions": sum(
+                outcome.context_ids is not None
+                and set(outcome.expected_chunk_ids).issubset(outcome.context_ids)
+                for outcome in multi_hop
+            ),
+            "iteration_queries": sum(
+                outcome.evidence_iteration_queries for outcome in outcomes
+            ),
+            "completed_chunks": sum(
+                outcome.evidence_completed_chunks for outcome in outcomes
+            ),
+            "questions": [
+                {
+                    "id": outcome.question_id,
+                    "required_hops": outcome.evidence_required_hops,
+                    "covered_hops": outcome.evidence_covered_hops,
+                    "iteration_queries": outcome.evidence_iteration_queries,
+                    "completed_chunks": outcome.evidence_completed_chunks,
+                    "context_chunk_ids": list(outcome.context_ids or ()),
+                    "gold_ranks": {
+                        stage: {
+                            chunk_id: ranks.get(chunk_id)
+                            for chunk_id in outcome.expected_chunk_ids
+                        }
+                        for stage, ids in (
+                            ("graph", outcome.graph_chunk_ids),
+                            ("fusion", outcome.fused_chunk_ids),
+                            ("rerank_input", outcome.rerank_input_chunk_ids),
+                            ("final", outcome.retrieved_chunk_ids),
+                            ("context", outcome.context_ids or ()),
+                        )
+                        for ranks in (
+                            {chunk_id: rank for rank, chunk_id in enumerate(ids, 1)},
+                        )
+                    },
+                }
+                for outcome in multi_hop
+            ],
         },
     }
 

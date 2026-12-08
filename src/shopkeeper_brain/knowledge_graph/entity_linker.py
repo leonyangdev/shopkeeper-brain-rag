@@ -25,6 +25,8 @@
 
 from __future__ import annotations
 
+import re
+
 from shopkeeper_brain.knowledge_graph.model_tokens import (
     compact,
     fault_candidates,
@@ -43,6 +45,7 @@ class EntityLinker:
         *,
         max_entity_names: int = 5000,
         max_candidates: int = 64,
+        expand_families: bool = False,
     ) -> None:
         """初始化。
 
@@ -52,10 +55,12 @@ class EntityLinker:
                 实体，全量拉取的延迟可以忽略。
             max_candidates: 单次链接返回的候选 ID 上限，防止超长问题把
                 一次多跳查询放大成上百个起点。
+            expand_families: 允许把问题中显式出现的系列名展开为子型号。
         """
         self._graph_store = graph_store
         self._max_entity_names = max_entity_names
         self._max_candidates = max_candidates
+        self._expand_families = expand_families
 
     def link(self, query: str) -> list[str]:
         """把问题映射成实体 ID 候选列表。
@@ -126,6 +131,14 @@ class EntityLinker:
             return []
 
         compact_query = compact(query)
+        families = (
+            tuple(
+                family.casefold()
+                for family in re.findall(r"([A-Za-z]+\d+)\s*系列", query)
+            )
+            if self._expand_families
+            else ()
+        )
         sorted_pairs = sorted(pairs, key=lambda pair: len(pair[1]), reverse=True)
         matched_names: list[str] = []
         matched: list[tuple[str, str]] = []
@@ -133,7 +146,13 @@ class EntityLinker:
             compact_name = compact(name)
             if len(compact_name) < 2:
                 continue
-            if compact_name not in compact_query:
+            # 旧图的「UT71系列」可能是孤立节点。只在用户显式说「系列」时
+            # 展开字母后缀型号，避免普通查询把 UT71D 和 UT71E 混用。
+            member = entity_id.startswith("Product:") and any(
+                re.fullmatch(re.escape(family) + r"[a-z]+(?:-[a-z-]+)?", compact_name)
+                for family in families
+            )
+            if compact_name not in compact_query and not member:
                 continue
             # 最长匹配：`内存条` 命中后不再把 `内存` 也链接进来。
             if any(

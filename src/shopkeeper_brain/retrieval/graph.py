@@ -9,9 +9,8 @@
 - **为什么图谱召回最终还要回向量库**：图谱只存实体与关系，不存原文。
   LLM 需要的是可引用的段落，而不是 `Fault:g540:e4` 这样的节点 ID。
   索引期回写的 `entity_ids` 字段就是为这一步预留的桥。
-- **为什么分数用路径置信度而不是图距离**：图距离只有 1/2 跳两个离散值，
-  同跳数的候选无法排序。路径置信度取沿途关系置信度的最小值，能区分
-  「模型很确定的关系」与「勉强抽出的关系」。
+- **为什么优先核对边的原文**：型号可能挂在整份手册，只按实体查找会返回无关段落。
+  带出处策略按直达切片或同文档引文回查，并将路径置信度与路径名次分开。
 - **为什么空链接/空路径直接返回空列表而不是报错**：问题里没有图谱认识的
   实体是完全正常的（例如纯自然语言描述），这属于「本路无命中」，
   不是故障。多路召回会把空结果当作正常降级。
@@ -22,10 +21,17 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 from shopkeeper_brain.core.enums import RecallSource
-from shopkeeper_brain.core.retrieval import GraphPath, RetrievedChunk
+from shopkeeper_brain.core.evidence import evidence_hops, evidence_text
+from shopkeeper_brain.core.retrieval import (
+    GraphEdgeEvidence,
+    GraphPath,
+    GraphPathPreference,
+    RetrievedChunk,
+)
 from shopkeeper_brain.exceptions import RetrievalError, ShopkeeperBrainError
 from shopkeeper_brain.knowledge_graph.entity_linker import EntityLinker
 from shopkeeper_brain.retrieval.base import BaseRetriever
@@ -34,6 +40,9 @@ from shopkeeper_brain.storage.graph_base import BaseGraphStore
 from shopkeeper_brain.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+_TABLE_OPEN = re.compile(r"<table\b|^\s*\|.*\|", re.I | re.M)
+_TABLE_CELL = re.compile(r"</?t[dh]\b|^\s*\|.*\|", re.I | re.M)
 
 
 class GraphRetriever(BaseRetriever):
@@ -48,6 +57,8 @@ class GraphRetriever(BaseRetriever):
         max_hops: int = 2,
         max_paths: int = 50,
         max_paths_per_chunk: int = 3,
+        source_chunk_limit: int = 0,
+        min_evidence_chars: int = 6,
     ) -> None:
         """初始化。
 
@@ -60,6 +71,8 @@ class GraphRetriever(BaseRetriever):
             max_paths: 单次查询从图里取回的路径上限。
             max_paths_per_chunk: 每条切片最多保留几条关系链。Prompt 里
                 全量塞入会让上下文被关系描述挤占。
+            source_chunk_limit: 证据文档的读取上限。0 使用置信度基线。
+            min_evidence_chars: 旧边无切片 ID 时，能作为出处的最短有效引用长度。
         """
         self._graph_store = graph_store
         self._vector_store = vector_store
@@ -67,6 +80,8 @@ class GraphRetriever(BaseRetriever):
         self._max_hops = max_hops
         self._max_paths = max_paths
         self._max_paths_per_chunk = max_paths_per_chunk
+        self._source_chunk_limit = source_chunk_limit
+        self._min_evidence_chars = min_evidence_chars
 
     @property
     def source(self) -> RecallSource:
@@ -101,6 +116,16 @@ class GraphRetriever(BaseRetriever):
         if not entity_ids:
             logger.debug("问题未链接到任何图谱实体", query_length=len(query))
             return []
+
+        if self._source_chunk_limit:
+            try:
+                grounded = self._retrieve_grounded(
+                    query, entity_ids, top_k, tenant_id, expr
+                )
+            except ShopkeeperBrainError as error:
+                raise RetrievalError(f"按图谱原文出处召回失败：{error}") from error
+            if grounded:
+                return grounded
 
         try:
             paths = self._graph_store.query_neighbors(
@@ -162,6 +187,225 @@ class GraphRetriever(BaseRetriever):
             hits=len(results),
         )
         return results
+
+    def _retrieve_grounded(
+        self,
+        query: str,
+        entity_ids: list[str],
+        top_k: int,
+        tenant_id: str | None,
+        expr: str | None,
+    ) -> list[RetrievedChunk]:
+        """按原文出处返回证据切片，型号仅限定搜索范围。"""
+        hops = evidence_hops(query)
+        products = tuple(
+            entity for entity in entity_ids if entity.startswith("Product:")
+        )
+        focus = [
+            entity.rsplit(":", 1)[-1].replace(" ", "")
+            for entity in entity_ids
+            if entity not in products
+        ]
+        focus.extend(term for hop in hops for term in hop.terms)
+        preference = GraphPathPreference(
+            product_ids=products,
+            focus_terms=tuple(
+                dict.fromkeys(term.casefold() for term in focus if len(term) > 1)
+            ),
+            relation_types=tuple(
+                dict.fromkeys(kind for hop in hops for kind in hop.relation_types)
+            ),
+        )
+        paths = self._graph_store.query_neighbors(
+            entity_ids,
+            hops=self._max_hops,
+            limit=max(self._max_paths, top_k),
+            preference=preference,
+        )
+        return self._locate_path_evidence(paths, tenant_id, expr)[:top_k]
+
+    def _locate_path_evidence(
+        self,
+        paths: list[GraphPath],
+        tenant_id: str | None,
+        expr: str | None = None,
+    ) -> list[RetrievedChunk]:
+        """按文档内的直达切片或引文定位路径证据，可用于补回漏掉的边。"""
+        sources: dict[GraphEdgeEvidence, list[GraphPath]] = {}
+        ranks = {path: rank for rank, path in enumerate(paths, 1)}
+        for path in paths:
+            for evidence in path.evidence:
+                if evidence.doc_id and (evidence.quote or evidence.chunk_ids):
+                    sources.setdefault(evidence, []).append(path)
+        if not sources:
+            return []
+
+        # 旧图只存文档和引文，按文档范围还原位置。带直达 ID 的边只读所需切片。
+        documents = tuple(
+            dict.fromkeys(source.doc_id for source in sources if not source.chunk_ids)
+        )
+        direct_ids = tuple(
+            dict.fromkeys(
+                chunk_id for source in sources for chunk_id in source.chunk_ids
+            )
+        )
+        rows = self._vector_store.find_graph_evidence(
+            chunk_ids=direct_ids,
+            limit=len(direct_ids),
+            tenant_id=tenant_id,
+            expr=expr,
+        )
+        for doc_id in documents:
+            rows.extend(
+                self._vector_store.find_graph_evidence(
+                    doc_ids=(doc_id,),
+                    limit=self._source_chunk_limit,
+                    tenant_id=tenant_id,
+                    expr=expr,
+                )
+            )
+        by_doc: dict[str, list[tuple[RetrievedChunk, str]]] = {}
+        for row in {item.chunk_id: item for item in rows}.values():
+            by_doc.setdefault(row.metadata.doc_id, []).append(
+                (row, evidence_text(row.text))
+            )
+
+        matched: dict[str, tuple[RetrievedChunk, set[GraphPath]]] = {}
+        for source, source_paths in sources.items():
+            quote = evidence_text(source.quote)
+            for row, normalized in by_doc.get(source.doc_id, ()):
+                if row.chunk_id in source.chunk_ids or (
+                    len(quote) >= self._min_evidence_chars and quote in normalized
+                ):
+                    matched.setdefault(row.chunk_id, (row, set()))[1].update(
+                        source_paths
+                    )
+
+        results = []
+        for row, supporting_paths in matched.values():
+            ordered = sorted(supporting_paths, key=ranks.__getitem__)
+            best = ordered[0]
+            support = max(0.0, min(best.confidence, 1.0))
+            results.append(
+                replace(
+                    row,
+                    graph_paths=tuple(ordered[: self._max_paths_per_chunk]),
+                    graph_support=support,
+                    score=support / ranks[best],
+                )
+            )
+        results.sort(key=lambda chunk: (-chunk.score, chunk.chunk_id))
+        return [replace(chunk, rank=rank) for rank, chunk in enumerate(results, 1)]
+
+    def complete_evidence(
+        self,
+        candidates: list[RetrievedChunk],
+        *,
+        limit: int,
+        tenant_id: str | None = None,
+    ) -> list[RetrievedChunk]:
+        """补齐边指定的切片与被分开的表头，返回原始切片和共同引用的 ID。
+
+        同一文档、同标题的相邻表块才可拼接，章节边界往往意味着新表。
+        """
+        seeds = [
+            chunk
+            for chunk in candidates
+            if chunk.graph_support > 0 or _table_fragment(chunk)
+        ][:limit]
+        declared = {
+            seed.chunk_id: tuple(
+                dict.fromkeys(
+                    chunk_id
+                    for path in (seed.graph_paths or ())
+                    for source in path.evidence
+                    if seed.chunk_id in source.chunk_ids
+                    and seed.metadata.doc_id == source.doc_id
+                    for chunk_id in source.chunk_ids
+                    if chunk_id != seed.chunk_id
+                )
+            )
+            for seed in seeds
+        }
+        neighbors = tuple(
+            (seed.metadata.doc_id, seed.metadata.chunk_index - 1)
+            for seed in seeds
+            if _table_fragment(seed) and seed.metadata.chunk_index > 0
+        )
+        explicit = tuple(
+            dict.fromkeys(chunk_id for group in declared.values() for chunk_id in group)
+        )
+        rows = self._vector_store.find_graph_evidence(
+            neighbors=neighbors,
+            chunk_ids=explicit,
+            limit=len(neighbors) + len(explicit),
+            tenant_id=tenant_id,
+        )
+        existing = {chunk.chunk_id: chunk for chunk in candidates + rows}
+        known_text: dict[str, list[str]] = {}
+        for candidate in candidates:
+            known_text.setdefault(candidate.metadata.doc_id, []).append(
+                evidence_text(candidate.text)
+            )
+
+        def source_missing(source: GraphEdgeEvidence) -> bool:
+            if source.chunk_ids:
+                return any(chunk_id not in existing for chunk_id in source.chunk_ids)
+            quote = evidence_text(source.quote)
+            return bool(
+                source.doc_id
+                and len(quote) >= self._min_evidence_chars
+                and not any(quote in text for text in known_text.get(source.doc_id, ()))
+            )
+
+        paths = list(
+            dict.fromkeys(
+                path
+                for seed in seeds
+                if seed.graph_support > 0
+                for path in seed.graph_paths or ()
+                if len(path.relations) > 1
+                and any(source_missing(source) for source in path.evidence)
+            )
+        )[:limit]
+        additions = {
+            row.chunk_id: row
+            for row in self._locate_path_evidence(paths, tenant_id)
+            if row.chunk_id not in existing
+        }
+        additions = dict(list(additions.items())[:limit])
+        for seed in seeds:
+            companions = [
+                existing[chunk_id]
+                for chunk_id in declared[seed.chunk_id]
+                if chunk_id in existing
+                and existing[chunk_id].metadata.doc_id == seed.metadata.doc_id
+            ]
+            if _table_fragment(seed) and not companions:
+                companions = [
+                    row
+                    for row in rows
+                    if row.metadata.doc_id == seed.metadata.doc_id
+                    and row.metadata.heading_path == seed.metadata.heading_path
+                    and row.metadata.chunk_index + 1 == seed.metadata.chunk_index
+                    and _TABLE_OPEN.search(row.text)
+                ]
+            if companions:
+                group = tuple(
+                    row.chunk_id
+                    for row in sorted(
+                        [seed, *companions], key=lambda item: item.metadata.chunk_index
+                    )
+                )
+                additions[seed.chunk_id] = replace(seed, evidence_group=group)
+                for companion in companions:
+                    additions.setdefault(companion.chunk_id, companion)
+        return list(additions.values())
+
+
+def _table_fragment(chunk: RetrievedChunk) -> bool:
+    """表格只有单元格没有起始标签时，优先寻找同小节的表头。"""
+    return bool(_TABLE_CELL.search(chunk.text) and not _TABLE_OPEN.search(chunk.text))
 
 
 def _index_paths(

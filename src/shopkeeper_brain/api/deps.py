@@ -59,9 +59,9 @@ from shopkeeper_brain.rerank.base import BaseReranker
 from shopkeeper_brain.rerank.factory import get_reranker
 from shopkeeper_brain.retrieval.base import BaseRetriever
 from shopkeeper_brain.retrieval.dense import DenseRetriever
+from shopkeeper_brain.retrieval.factory import build_graph_retriever
 from shopkeeper_brain.retrieval.fusion.base import BaseFusion
 from shopkeeper_brain.retrieval.fusion.factory import build_fusion
-from shopkeeper_brain.retrieval.graph import GraphRetriever
 from shopkeeper_brain.retrieval.sparse import SparseRetriever
 from shopkeeper_brain.storage.base import BaseVectorStore
 from shopkeeper_brain.storage.factory import (
@@ -267,31 +267,24 @@ class ApiContainer:
             可直接执行 `retrieve` / `ask` / `stream_answer` 的流水线。
         """
         resolved = ablation or self._settings.to_ablation_config()
-        # 图谱增强器与链路共享同一个 EntityLinker：链接器只做字符串匹配，
-        # 但每次请求都新建会重复读取实体名称表，没有收益。
-        entity_linker = EntityLinker(self.graph_store)
         retrievers: dict[RecallSource, BaseRetriever] = {
             RecallSource.DENSE: DenseRetriever(self.embedder, self.vector_store),
             RecallSource.SPARSE: SparseRetriever(self.embedder, self.vector_store),
-            RecallSource.GRAPH: GraphRetriever(
-                self.graph_store,
-                self.vector_store,
-                entity_linker,
-                max_hops=self._settings.graph_max_hops,
-                max_paths=self._settings.graph_top_k,
+            RecallSource.GRAPH: build_graph_retriever(
+                self._settings, self.graph_store, self.vector_store
             ),
         }
-        # 关闭图谱时用空增强器，避免每次请求都去 Neo4j 读实体表；
-        # 开关仍由 ablation 控制，检索调试页打开 enable_graph_recall 时
-        # 图谱召回会真实执行（未启用 Neo4j 时由空对象安全返回空结果）。
+        # 按出处召回时，关系已绑定到实际原文，后置扩图会再次引入无出处的路径。
         augmenter = (
             Neo4jGraphAugmenter(
                 self.graph_store,
-                entity_linker,
+                EntityLinker(self.graph_store),
                 max_hops=self._settings.graph_max_hops,
                 max_paths=self._settings.graph_top_k,
             )
             if self._settings.neo4j_enabled
+            and resolved.enable_graph_recall
+            and self._settings.graph_retrieval_strategy == "confidence"
             else NoopGraphAugmenter()
         )
         # 精排开启时只把少量切片送进 Prompt；关闭时按召回顺序多给一些，
@@ -320,6 +313,7 @@ class ApiContainer:
             rerank_output_top_k=max(self._settings.rerank_output_top_k, top_k or 0),
             context_top_k=context_top_k,
             tenant_id=self._settings.default_tenant_id,
+            evidence_budget=self._settings.evidence_budget,
         )
 
     def _build_image_enricher(self) -> ImageEnricher | None:

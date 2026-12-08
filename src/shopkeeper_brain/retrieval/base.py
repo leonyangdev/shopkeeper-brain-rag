@@ -57,3 +57,13 @@ class BaseRetriever(ABC):
         Raises:
             RetrievalError: 向量化或存储检索失败。
         """
+
+    def complete_evidence(
+        self,
+        candidates: list[RetrievedChunk],
+        *,
+        limit: int,
+        tenant_id: str | None = None,
+    ) -> list[RetrievedChunk]:
+        """补齐候选的原文依赖。默认无可追溯关系，返回空补充。"""
+        return []

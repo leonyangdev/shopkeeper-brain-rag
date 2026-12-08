@@ -44,6 +44,14 @@ class QueryOutcome:
     latency_ms: float = 0.0
     graph_candidates: int = 0
     graph_paths: int = 0
+    graph_chunk_ids: tuple[str, ...] = ()
+    fused_chunk_ids: tuple[str, ...] = ()
+    rerank_input_chunk_ids: tuple[str, ...] = ()
+    context_ids: tuple[str, ...] | None = None
+    evidence_iteration_queries: int = 0
+    evidence_completed_chunks: int = 0
+    evidence_required_hops: int = 0
+    evidence_covered_hops: int = 0
 
     @property
     def is_scored(self) -> bool:
@@ -59,6 +67,7 @@ class MetricBundle:
         recall_at_k: k → 平均 Recall。
         mrr_at_k: 平均 MRR。
         hit_rate_at_k: k → 平均 HitRate。
+        complete_evidence_at_k: 前 k 条覆盖全部黄金切片的题目比例。
         mrr_k: MRR 的截断名次。
         hit_k: HitRate 的截断名次。
         evaluated: 参与计算的题数。
@@ -68,6 +77,7 @@ class MetricBundle:
     recall_at_k: dict[int, float]
     mrr_at_k: float
     hit_rate_at_k: dict[int, float]
+    complete_evidence_at_k: dict[int, float]
     mrr_k: int
     hit_k: int
     evaluated: int
@@ -80,6 +90,9 @@ class MetricBundle:
             "mrr_at_k": round(self.mrr_at_k, 4),
             "mrr_k": self.mrr_k,
             "hit_rate": {str(k): round(v, 4) for k, v in self.hit_rate_at_k.items()},
+            "complete_evidence": {
+                str(k): round(v, 4) for k, v in self.complete_evidence_at_k.items()
+            },
             "hit_k": self.hit_k,
             "evaluated": self.evaluated,
             "skipped": self.skipped,
@@ -169,6 +182,7 @@ def aggregate_metrics(
             recall_at_k={k: 0.0 for k in ks},
             mrr_at_k=0.0,
             hit_rate_at_k={hit_k: 0.0},
+            complete_evidence_at_k={k: 0.0 for k in ks},
             mrr_k=mrr_k,
             hit_k=hit_k,
             evaluated=0,
@@ -192,6 +206,13 @@ def aggregate_metrics(
                 hit_rate_at_k(o.retrieved_chunk_ids, o.expected_chunk_ids, hit_k)
                 for o in scored
             )
+        },
+        complete_evidence_at_k={
+            k: mean(
+                set(o.expected_chunk_ids).issubset(o.retrieved_chunk_ids[:k])
+                for o in scored
+            )
+            for k in ks
         },
         mrr_k=mrr_k,
         hit_k=hit_k,

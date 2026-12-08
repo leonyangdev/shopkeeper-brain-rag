@@ -253,6 +253,22 @@ class BaseVectorStore(ABC):
             原始行列表。
         """
 
+    def find_graph_evidence(
+        self,
+        *,
+        doc_ids: tuple[str, ...] = (),
+        chunk_ids: tuple[str, ...] = (),
+        neighbors: tuple[tuple[str, int], ...] = (),
+        limit: int,
+        tenant_id: str | None = None,
+        expr: str | None = None,
+    ) -> list[RetrievedChunk]:
+        """按路径出处找正文。仓库可按文档、切片或相邻位置批量回查。
+
+        所有条件都必须遵守租户、软删除和附加过滤，无法回查时返回空结果。
+        """
+        return []
+
     @abstractmethod
     def drop_collection(self) -> None:
         """删除 collection。仅用于测试与重建。"""

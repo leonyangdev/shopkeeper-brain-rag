@@ -28,8 +28,16 @@ from shopkeeper_brain.generation.generator import AnswerGenerator
 from shopkeeper_brain.generation.litellm_client import LiteLLMClient
 from shopkeeper_brain.knowledge_graph.augmenter import NoopGraphAugmenter
 from shopkeeper_brain.pipeline.rag import RAGPipeline, RAGState
+from shopkeeper_brain.query.factory import (
+    build_hypothetical_document_generator,
+    build_query_rewriter,
+)
+from shopkeeper_brain.rerank.factory import get_reranker
 from shopkeeper_brain.retrieval.dense import DenseRetriever
-from shopkeeper_brain.storage.factory import get_vector_store
+from shopkeeper_brain.retrieval.factory import build_graph_retriever
+from shopkeeper_brain.retrieval.fusion.factory import build_fusion
+from shopkeeper_brain.retrieval.sparse import SparseRetriever
+from shopkeeper_brain.storage.factory import get_graph_store, get_vector_store
 from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
 
 logger = get_logger(__name__)
@@ -103,7 +111,13 @@ def build_pipeline(
 
     embedder = get_embedder(settings)
     store = get_vector_store(settings)
-    retrievers = {RecallSource.DENSE: DenseRetriever(embedder, store)}
+    retrievers = {
+        RecallSource.DENSE: DenseRetriever(embedder, store),
+        RecallSource.SPARSE: SparseRetriever(embedder, store),
+        RecallSource.GRAPH: build_graph_retriever(
+            settings, get_graph_store(settings), store
+        ),
+    }
     llm = LiteLLMClient(
         provider=settings.llm_provider,
         model=settings.llm_model,
@@ -123,14 +137,27 @@ def build_pipeline(
         retrievers=retrievers,
         ablation=ablation,
         augmenter=NoopGraphAugmenter(),
+        fusion=build_fusion(settings),
+        reranker=get_reranker(settings),
+        query_rewriter=build_query_rewriter(settings),
+        hypothetical_document_generator=build_hypothetical_document_generator(settings),
         generator=generator,
         top_k_by_source={
             RecallSource.DENSE: top_k or settings.dense_top_k,
             RecallSource.SPARSE: settings.sparse_top_k,
             RecallSource.GRAPH: settings.graph_top_k,
         },
-        context_top_k=context_top_k or settings.generation_context_top_k,
+        fusion_top_k=settings.fusion_top_k,
+        rerank_candidate_top_k=settings.rerank_candidate_top_k,
+        rerank_output_top_k=settings.rerank_output_top_k,
+        context_top_k=context_top_k
+        or (
+            settings.rerank_top_k
+            if ablation.enable_rerank
+            else settings.generation_context_top_k
+        ),
         tenant_id=settings.default_tenant_id,
+        evidence_budget=settings.evidence_budget,
     )
 
 

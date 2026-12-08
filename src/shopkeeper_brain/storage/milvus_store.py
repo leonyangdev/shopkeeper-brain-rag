@@ -29,6 +29,8 @@ from enum import Enum
 from pymilvus import DataType, MilvusClient
 
 from shopkeeper_brain.config.constants import (
+    CHUNK_ENTITY_ID_MAX_BYTES,
+    CHUNK_ENTITY_IDS_CAPACITY,
     EMBEDDING_DIM,
     FIELD_BRAND,
     FIELD_CATEGORY,
@@ -217,8 +219,8 @@ class MilvusVectorStore(BaseVectorStore):
             FIELD_ENTITY_IDS,
             DataType.ARRAY,
             element_type=DataType.VARCHAR,
-            max_capacity=64,
-            max_length=128,
+            max_capacity=CHUNK_ENTITY_IDS_CAPACITY,
+            max_length=CHUNK_ENTITY_ID_MAX_BYTES,
         )
 
         # ── 权限与生命周期 ──
@@ -666,6 +668,47 @@ class MilvusVectorStore(BaseVectorStore):
         except Exception as error:
             raise StorageError(f"查询失败：{error}") from error
 
+    def find_graph_evidence(
+        self,
+        *,
+        doc_ids: tuple[str, ...] = (),
+        chunk_ids: tuple[str, ...] = (),
+        neighbors: tuple[tuple[str, int], ...] = (),
+        limit: int,
+        tenant_id: str | None = None,
+        expr: str | None = None,
+    ) -> list[RetrievedChunk]:
+        """回查有图谱出处的正文，始终继承向量库的租户与活跃状态过滤。"""
+        clauses = []
+        if doc_ids:
+            clauses.append(f"{FIELD_DOC_ID} in {json.dumps(doc_ids)}")
+        if chunk_ids:
+            clauses.append(f"{FIELD_CHUNK_ID} in {json.dumps(chunk_ids)}")
+        clauses.extend(
+            f"({FIELD_DOC_ID} == {json.dumps(doc_id)} and {FIELD_CHUNK_INDEX} == {index})"
+            for doc_id, index in neighbors
+        )
+        if not clauses or limit <= 0:
+            return []
+        scope = f"({' or '.join(clauses)})"
+        if expr:
+            scope = f"{scope} and ({expr})"
+        rows = self.query_rows(
+            self._build_filter(tenant_id=tenant_id, expr=scope, include_inactive=False),
+            _OUTPUT_FIELDS,
+            limit=limit,
+        )
+        return [
+            RetrievedChunk(
+                chunk_id=str(row[FIELD_CHUNK_ID]),
+                text=str(row.get(FIELD_TEXT, "")),
+                score=0.0,
+                source=RecallSource.GRAPH,
+                metadata=self._row_to_metadata(row),
+            )
+            for row in rows
+        ]
+
     def drop_collection(self) -> None:
         """删除 collection。"""
         try:
@@ -787,7 +830,12 @@ class MilvusVectorStore(BaseVectorStore):
             tenant_id=str(row.get(FIELD_TENANT_ID, "default")),
             is_active=bool(row.get(FIELD_IS_ACTIVE, True)),
             created_at=created_at,
-            extra=dict(row.get(FIELD_EXTRA) or {}),
+            extra={
+                **dict(row.get(FIELD_EXTRA) or {}),
+                "product_models": json.dumps(
+                    row.get(FIELD_PRODUCT_MODELS) or [], ensure_ascii=False
+                ),
+            },
         )
 
 

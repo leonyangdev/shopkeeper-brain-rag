@@ -34,6 +34,11 @@ SWITCH_ALIASES: dict[str, str] = {
     "fusion": "enable_fusion",
     "rerank": "enable_rerank",
     "self_correction": "enable_self_correction",
+    "hop_aware_reranking": "enable_hop_aware_reranking",
+    "graph_score_fusion": "enable_graph_score_fusion",
+    "dynamic_top_k": "enable_dynamic_top_k",
+    "iterative_retrieval": "enable_iterative_retrieval",
+    "evidence_completion": "enable_evidence_completion",
 }
 
 
@@ -57,6 +62,11 @@ class AblationConfig:
         enable_rerank: cross-encoder 精排。
             关闭后走 NoopReranker 透传，用于验证「精排带来的指标提升是否值回延迟」。
         enable_self_correction: 自修正回环。阶段 6 前恒为 False。
+        enable_hop_aware_reranking: 为各子问题选出证据，再补全局排序。
+        enable_graph_score_fusion: 精排后融合有出处的图谱信号。
+        enable_dynamic_top_k: 按子问题数量调整候选预算。
+        enable_iterative_retrieval: 首轮存在证据缺口时做有界补查。
+        enable_evidence_completion: 合并引用关系的证据或补齐表头等上下文。
     """
 
     # ── 查询理解 ──
@@ -74,6 +84,11 @@ class AblationConfig:
 
     # ── 编排 ──
     enable_self_correction: bool = False
+    enable_hop_aware_reranking: bool = False
+    enable_graph_score_fusion: bool = False
+    enable_dynamic_top_k: bool = False
+    enable_iterative_retrieval: bool = False
+    enable_evidence_completion: bool = False
 
     def enabled_recall_sources(self) -> list[RecallSource]:
         """当前开启的召回来源列表。

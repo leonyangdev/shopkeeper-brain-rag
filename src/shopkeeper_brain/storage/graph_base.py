@@ -16,7 +16,7 @@
 from abc import ABC, abstractmethod
 
 from shopkeeper_brain.core.graph import Entity, Relation
-from shopkeeper_brain.core.retrieval import GraphPath
+from shopkeeper_brain.core.retrieval import GraphPath, GraphPathPreference
 
 
 class BaseGraphStore(ABC):
@@ -54,6 +54,8 @@ class BaseGraphStore(ABC):
         entity_ids: list[str],
         hops: int = 1,
         limit: int = 50,
+        *,
+        preference: GraphPathPreference | None = None,
     ) -> list[GraphPath]:
         """从给定实体出发查询邻域关系链。
 
@@ -62,6 +64,7 @@ class BaseGraphStore(ABC):
             hops: 最大跳数。跳数越多召回越广，但也越容易引入无关实体，
                 因此需要与 `graph_max_hops` 配置配合调优。
             limit: 返回路径数量上限。
+            preference: 在路径截断前按问题筛选关系。为空时保留置信度基线。
 
         Returns:
             关系链列表。空输入或无命中时返回空列表。

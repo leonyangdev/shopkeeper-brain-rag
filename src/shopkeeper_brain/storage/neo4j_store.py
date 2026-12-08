@@ -30,7 +30,11 @@ from __future__ import annotations
 from typing import Any
 
 from shopkeeper_brain.core.graph import Entity, Relation
-from shopkeeper_brain.core.retrieval import GraphPath
+from shopkeeper_brain.core.retrieval import (
+    GraphEdgeEvidence,
+    GraphPath,
+    GraphPathPreference,
+)
 from shopkeeper_brain.exceptions import ConfigError, StorageError
 from shopkeeper_brain.knowledge_graph.schema import RELATION_SPECS, RelationType
 from shopkeeper_brain.storage.graph_base import BaseGraphStore
@@ -196,6 +200,8 @@ class Neo4jGraphStore(BaseGraphStore):
                     "target_type": target_type,
                     "target_name": target_name,
                     "confidence": relation.confidence,
+                    "doc_id": relation.properties.get("doc_id", ""),
+                    "chunk_id": relation.properties.get("chunk_id", ""),
                     "properties": dict(relation.properties),
                 }
             )
@@ -209,7 +215,8 @@ class Neo4jGraphStore(BaseGraphStore):
                 "MERGE (t:Entity {entity_id: row.target_id}) "
                 "ON CREATE SET t.entity_type = row.target_type, "
                 "              t.name = row.target_name "
-                f"MERGE (s)-[r:`{relation_type}`]->(t) "
+                f"MERGE (s)-[r:`{relation_type}` "
+                "{doc_id: row.doc_id, chunk_id: row.chunk_id}]->(t) "
                 "SET r += row.properties, r.confidence = row.confidence",
                 {"rows": rows},
             )
@@ -219,12 +226,16 @@ class Neo4jGraphStore(BaseGraphStore):
         entity_ids: list[str],
         hops: int = 1,
         limit: int = 50,
+        *,
+        preference: GraphPathPreference | None = None,
     ) -> list[GraphPath]:
         """从给定实体出发查询邻域关系链。"""
         if not entity_ids or limit <= 0:
             return []
         if not 1 <= hops <= _MAX_HOPS:
             raise ConfigError(f"GRAPH_MAX_HOPS 必须在 1~{_MAX_HOPS} 之间，当前 {hops}")
+        if preference is not None:
+            return self._query_evidence_paths(entity_ids, hops, limit, preference)
 
         relation_types = [relation.value for relation in RELATION_SPECS]
         query = (
@@ -281,6 +292,68 @@ class Neo4jGraphStore(BaseGraphStore):
                 )
             )
         return paths
+
+    def _query_evidence_paths(
+        self,
+        entity_ids: list[str],
+        hops: int,
+        limit: int,
+        preference: GraphPathPreference,
+    ) -> list[GraphPath]:
+        """先看题意再截断路径，同时返回旧边所保存的原文。"""
+        records = self._run(
+            f"""
+            CALL () {{
+              MATCH p = (start:Entity)-[*1..{hops}]->(:Entity)
+              WHERE start.entity_id IN $entity_ids RETURN p
+              UNION
+              MATCH p = (:Entity)-[*1..{hops}]->(start:Entity)
+              WHERE start.entity_id IN $entity_ids RETURN p
+            }}
+            WITH nodes(p) AS entities, relationships(p) AS rels
+            WHERE all(rel IN rels WHERE type(rel) IN $relation_types)
+              AND all(n IN entities WHERE single(m IN entities WHERE m = n))
+              AND none(n IN entities[1..-1] WHERE n.entity_type = 'Product')
+              AND (size($products) = 0 OR none(n IN entities WHERE
+                   n.entity_type = 'Product' AND NOT n.entity_id IN $products))
+              AND all(rel IN rels WHERE coalesce(rel.doc_id, '') = coalesce(head(rels).doc_id, ''))
+            WITH [n IN entities | n.entity_id] AS ids, [rel IN rels | type(rel)] AS relations,
+                 reduce(conf = 1.0, rel IN rels | CASE WHEN rel.confidence < conf
+                        THEN rel.confidence ELSE conf END) AS confidence,
+                 size([n IN entities WHERE n.entity_type <> 'Product' AND any(term IN $terms
+                       WHERE toLower(replace(n.name, ' ', '')) CONTAINS term)]) AS focus,
+                 any(rel IN rels WHERE type(rel) IN $preferred) AS preferred,
+                 [rel IN rels | {{doc_id: coalesce(rel.doc_id, ''), quote: coalesce(rel.evidence, ''),
+                   chunk_ids: [id IN [rel[$chunk_key], rel[$context_key]] WHERE id IS NOT NULL AND id <> '']}}] AS evidence
+            RETURN ids, relations, confidence, evidence, focus, preferred
+            ORDER BY focus DESC, preferred DESC, confidence DESC, size(ids), ids, relations
+            LIMIT $limit
+            """,
+            {
+                "entity_ids": entity_ids,
+                "relation_types": [relation.value for relation in RELATION_SPECS],
+                "products": list(preference.product_ids),
+                "terms": list(preference.focus_terms),
+                "preferred": list(preference.relation_types),
+                "chunk_key": "chunk_id",
+                "context_key": "context_chunk_id",
+                "limit": limit,
+            },
+        )
+        return [
+            GraphPath(
+                tuple(record["ids"]),
+                tuple(record["relations"]),
+                float(record["confidence"]),
+                tuple(
+                    GraphEdgeEvidence(
+                        item["doc_id"], item["quote"], tuple(item["chunk_ids"])
+                    )
+                    for item in record["evidence"]
+                ),
+            )
+            for record in records
+        ]
 
     def list_entity_names(self, limit: int = 5000) -> list[tuple[str, str]]:
         """列出实体 ID 与显示名，供查询期实体链接使用。"""

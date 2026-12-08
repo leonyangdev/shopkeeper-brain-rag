@@ -106,7 +106,6 @@ def test_as_dict_covers_every_switch() -> None:
     漏掉任何一项，报告都无法证明「关闭了哪项技术」。
     """
     snapshot = AblationConfig().as_dict()
-    assert len(snapshot) == 8
     assert set(snapshot) == {
         "enable_query_rewrite",
         "enable_hypothetical_document",
@@ -116,6 +115,11 @@ def test_as_dict_covers_every_switch() -> None:
         "enable_fusion",
         "enable_rerank",
         "enable_self_correction",
+        "enable_hop_aware_reranking",
+        "enable_graph_score_fusion",
+        "enable_dynamic_top_k",
+        "enable_iterative_retrieval",
+        "enable_evidence_completion",
     }
 
 

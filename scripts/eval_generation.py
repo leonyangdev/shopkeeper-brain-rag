@@ -46,9 +46,10 @@ from shopkeeper_brain.query.factory import (
 )
 from shopkeeper_brain.rerank.factory import get_reranker
 from shopkeeper_brain.retrieval.dense import DenseRetriever
+from shopkeeper_brain.retrieval.factory import build_graph_retriever
 from shopkeeper_brain.retrieval.fusion.factory import build_fusion
 from shopkeeper_brain.retrieval.sparse import SparseRetriever
-from shopkeeper_brain.storage.factory import get_vector_store
+from shopkeeper_brain.storage.factory import get_graph_store, get_vector_store
 from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
 
 logger = get_logger(__name__)
@@ -113,6 +114,9 @@ def build_pipeline(
         retrievers={
             RecallSource.DENSE: DenseRetriever(embedder, store),
             RecallSource.SPARSE: SparseRetriever(embedder, store),
+            RecallSource.GRAPH: build_graph_retriever(
+                settings, get_graph_store(settings), store
+            ),
         },
         ablation=ablation,
         augmenter=NoopGraphAugmenter(),
@@ -135,6 +139,7 @@ def build_pipeline(
         rerank_output_top_k=settings.rerank_output_top_k,
         context_top_k=context_top_k,
         tenant_id=settings.default_tenant_id,
+        evidence_budget=settings.evidence_budget,
     )
 
 

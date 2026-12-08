@@ -39,6 +39,7 @@ import argparse
 import json
 import sys
 import time
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -57,7 +58,6 @@ from shopkeeper_brain.evaluation.report import (
 )
 from shopkeeper_brain.evaluation.retrieval_metrics import QueryOutcome
 from shopkeeper_brain.knowledge_graph.augmenter import NoopGraphAugmenter
-from shopkeeper_brain.knowledge_graph.entity_linker import EntityLinker
 from shopkeeper_brain.pipeline.rag import RAGPipeline
 from shopkeeper_brain.query.factory import (
     build_hypothetical_document_generator,
@@ -65,8 +65,8 @@ from shopkeeper_brain.query.factory import (
 )
 from shopkeeper_brain.rerank.factory import get_reranker
 from shopkeeper_brain.retrieval.dense import DenseRetriever
+from shopkeeper_brain.retrieval.factory import build_graph_retriever
 from shopkeeper_brain.retrieval.fusion.factory import build_fusion
-from shopkeeper_brain.retrieval.graph import GraphRetriever
 from shopkeeper_brain.retrieval.sparse import SparseRetriever
 from shopkeeper_brain.storage.factory import get_graph_store, get_vector_store
 from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
@@ -244,18 +244,11 @@ def build_pipeline(
     embedder = get_embedder(settings)
     store = get_vector_store(settings)
     graph_store = get_graph_store(settings)
-    entity_linker = EntityLinker(graph_store)
     return RAGPipeline(
         retrievers={
             RecallSource.DENSE: DenseRetriever(embedder, store),
             RecallSource.SPARSE: SparseRetriever(embedder, store),
-            RecallSource.GRAPH: GraphRetriever(
-                graph_store,
-                store,
-                entity_linker,
-                max_hops=settings.graph_max_hops,
-                max_paths=settings.graph_top_k,
-            ),
+            RecallSource.GRAPH: build_graph_retriever(settings, graph_store, store),
         },
         ablation=ablation,
         # 检索指标只关心排序与关系链是否带回；增强步骤在生成阶段才生效，
@@ -275,6 +268,7 @@ def build_pipeline(
         rerank_output_top_k=max(settings.rerank_output_top_k, top_k),
         context_top_k=settings.rerank_top_k,
         tenant_id=settings.default_tenant_id,
+        evidence_budget=settings.evidence_budget,
     )
 
 
@@ -338,6 +332,14 @@ def run_evaluation(
                 latency_ms=elapsed_ms,
                 graph_candidates=len(graph_chunks),
                 graph_paths=sum(len(chunk.graph_paths or ()) for chunk in graph_chunks),
+                graph_chunk_ids=tuple(chunk.chunk_id for chunk in graph_chunks),
+                fused_chunk_ids=state.fused_chunk_ids,
+                rerank_input_chunk_ids=state.rerank_input_chunk_ids,
+                context_ids=tuple(chunk.chunk_id for chunk in state.contexts),
+                evidence_iteration_queries=state.evidence_iteration_queries,
+                evidence_completed_chunks=state.evidence_completed_chunks,
+                evidence_required_hops=state.evidence_required_hops,
+                evidence_covered_hops=state.evidence_covered_hops,
             )
         )
         logger.info(
@@ -400,7 +402,17 @@ def build_pipeline_config(
         "graph_entity_types": settings.graph_entity_type_list,
         "graph_max_hops": settings.graph_max_hops,
         "graph_top_k": settings.graph_top_k,
-        "graph_extract_model": settings.graph_extract_model or settings.llm_model,
+        "graph_retrieval_strategy": settings.graph_retrieval_strategy,
+        "milvus_collection": settings.milvus_collection,
+        "neo4j_database": settings.neo4j_database,
+        "graph_source_chunk_limit": settings.graph_source_chunk_limit,
+        "graph_min_evidence_chars": settings.graph_min_evidence_chars,
+        "rrf_weight_graph": settings.rrf_weight_graph,
+        "evidence_budget": asdict(settings.evidence_budget),
+        "graph_extract_strategy_setting": settings.graph_extract_strategy,
+        "graph_extract_model": (settings.graph_extract_model or settings.llm_model)
+        if settings.graph_extract_strategy == "llm"
+        else None,
         "graph_extract_window_chars": settings.graph_extract_window_chars,
     }
 
@@ -472,13 +484,21 @@ def run_matrix(
         warmup.retrieve("预热查询")
 
     records: list[dict[str, object]] = []
+    # A~G 只度量原矩阵里的变量。多跳组合用单次评测单独启用。
+    evidence_switches = (
+        "hop_aware_reranking",
+        "graph_score_fusion",
+        "dynamic_top_k",
+        "iterative_retrieval",
+        "evidence_completion",
+    )
     for group in MATRIX_GROUPS:
         key = str(group["key"])
         label = str(group["label"])
         pipeline = build_pipeline(
             top_k=args.top_k,
             enable=tuple(group["enable"]),  # type: ignore[arg-type]
-            disable=tuple(group["disable"]),  # type: ignore[arg-type]
+            disable=tuple(group["disable"]) + evidence_switches,  # type: ignore[arg-type]
         )
         outcomes = run_evaluation(pipeline, selected, top_k=args.top_k)
         report = build_report(

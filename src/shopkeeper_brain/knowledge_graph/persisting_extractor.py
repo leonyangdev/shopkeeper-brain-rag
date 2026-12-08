@@ -15,11 +15,8 @@
   先拿到结果再删除，失败时旧图谱保持不变。
 - **为什么按文档删除而不是全量清空**：索引是按文档增量进行的，
   全量清空会让其它未重跑文档的图谱数据一起消失。
-- **为什么关系要写入 doc_id**：`delete_by_document` 依赖它做归属删除。
-  同一三元组被多份文档支持时，doc_id 只能记录最后一个写入者 ——
-  这是当前实现的已知简化：删除某份文档可能连带删除另一份文档也在
-  支持的关系，重新索引后即可恢复。要彻底解决需要把关系属性扩展成
-  `doc_ids` 列表，会改变 `Relation.properties` 的类型，超出阶段 5 范围。
+- **为什么保存文档和切片出处**：删除文档依赖 doc_id，同一事实也可能在别处出现；
+  按文档和切片写入保留各自的引用，图谱召回可回查实际原文。
 """
 
 from __future__ import annotations
@@ -141,13 +138,17 @@ def _deduplicate_relations(
 ) -> list[Relation]:
     """按三元组去重并写入文档归属。
 
-    同一三元组出现多次时保留置信度最高的一条；doc_id 用于
-    `delete_by_document` 的归属删除。
+    同一出处的三元组重复时保留置信度最高的一条；不同出处独立引用。
     """
-    seen: dict[tuple[str, str, str], Relation] = {}
+    seen: dict[tuple[str, str, str, str], Relation] = {}
     for result in results:
         for relation in result.relations:
-            key = (relation.source_id, relation.relation_type, relation.target_id)
+            key = (
+                relation.source_id,
+                relation.relation_type,
+                relation.target_id,
+                relation.properties.get("chunk_id", ""),
+            )
             existing = seen.get(key)
             if existing is not None and existing.confidence >= relation.confidence:
                 continue

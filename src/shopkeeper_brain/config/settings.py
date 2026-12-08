@@ -19,6 +19,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import Field
@@ -26,6 +27,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shopkeeper_brain.config.constants import DEFAULT_RRF_K
 from shopkeeper_brain.core.ablation import AblationConfig
+from shopkeeper_brain.core.evidence import EvidenceBudget
 
 
 class Settings(BaseSettings):
@@ -212,6 +214,12 @@ class Settings(BaseSettings):
     enable_fusion: bool = True
     enable_rerank: bool = True
     enable_self_correction: bool = False
+    # 承担本地精排延迟的默认组合。其它三项保留给独立消融和缺证据场景。
+    enable_hop_aware_reranking: bool = True
+    enable_graph_score_fusion: bool = False
+    enable_dynamic_top_k: bool = False
+    enable_iterative_retrieval: bool = False
+    enable_evidence_completion: bool = True
 
     # ── 知识图谱（阶段 5 启用） ──
     neo4j_enabled: bool = False
@@ -226,6 +234,17 @@ class Settings(BaseSettings):
     neo4j_connection_timeout_seconds: float = Field(default=3.0, gt=0)
     graph_recall_weight: float = 1.0
     graph_max_hops: int = Field(default=2, gt=0)
+    graph_retrieval_strategy: Literal["provenance", "confidence"] = "provenance"
+    # 增量预算限制在检索候选阶段，最终上下文仍由 rerank_top_k 决定。
+    graph_extra_candidates_per_hop: int = Field(default=8, ge=0)
+    graph_hop_candidate_top_k: int = Field(default=16, gt=0)
+    graph_iteration_top_k: int = Field(default=6, gt=0)
+    graph_iteration_max_queries: int = Field(default=2, ge=1, le=5)
+    graph_completion_seed_top_k: int = Field(default=8, gt=0)
+    graph_source_chunk_limit: int = Field(default=384, gt=0)
+    graph_min_evidence_chars: int = Field(default=6, gt=0)
+    graph_extract_strategy: Literal["rules", "llm"] = "rules"
+    graph_score_fusion_weight: float = Field(default=0.10, ge=0, le=1)
     # 允许出现在图谱里的实体类型。用逗号分隔的字符串而不是 list：
     # pydantic-settings 解析复杂类型环境变量时要求 JSON 语法，
     # 而 `.env` 里写 `["Product", ...]` 的体验远不如逗号分隔。
@@ -294,6 +313,18 @@ class Settings(BaseSettings):
         ]
 
     @property
+    def evidence_budget(self) -> EvidenceBudget:
+        """集中传递多跳排序预算，避免服务和评测各自选择不同参数。"""
+        return EvidenceBudget(
+            extra_per_hop=self.graph_extra_candidates_per_hop,
+            hop_candidates=self.graph_hop_candidate_top_k,
+            iteration_candidates=self.graph_iteration_top_k,
+            iteration_queries=self.graph_iteration_max_queries,
+            completion_seeds=self.graph_completion_seed_top_k,
+            graph_weight=self.graph_score_fusion_weight,
+        )
+
+    @property
     def cors_origin_list(self) -> list[str]:
         """把逗号分隔的 CORS 来源解析成列表。"""
         return [
@@ -315,6 +346,11 @@ class Settings(BaseSettings):
             enable_fusion=self.enable_fusion,
             enable_rerank=self.enable_rerank,
             enable_self_correction=self.enable_self_correction,
+            enable_hop_aware_reranking=self.enable_hop_aware_reranking,
+            enable_graph_score_fusion=self.enable_graph_score_fusion,
+            enable_dynamic_top_k=self.enable_dynamic_top_k,
+            enable_iterative_retrieval=self.enable_iterative_retrieval,
+            enable_evidence_completion=self.enable_evidence_completion,
         )
 
     def apply_huggingface_env(self) -> None:

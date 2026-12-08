@@ -18,7 +18,7 @@
 """
 
 from shopkeeper_brain.core.graph import Entity, Relation
-from shopkeeper_brain.core.retrieval import GraphPath
+from shopkeeper_brain.core.retrieval import GraphPath, GraphPathPreference
 from shopkeeper_brain.storage.graph_base import BaseGraphStore
 
 
@@ -41,6 +41,8 @@ class NullGraphStore(BaseGraphStore):
         entity_ids: list[str],
         hops: int = 1,
         limit: int = 50,
+        *,
+        preference: GraphPathPreference | None = None,
     ) -> list[GraphPath]:
         """始终返回空列表，表示没有任何图谱上下文。"""
         return []

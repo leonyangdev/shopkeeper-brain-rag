@@ -20,6 +20,24 @@ from shopkeeper_brain.core.enums import RecallSource
 
 
 @dataclass(frozen=True)
+class GraphEdgeEvidence:
+    """边的原文定位。旧图有文档和原文，新索引也可提供直接切片 ID。"""
+
+    doc_id: str = ""
+    quote: str = ""
+    chunk_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class GraphPathPreference:
+    """用于路径截断前的产品范围、问题关键词和优先关系。"""
+
+    product_ids: tuple[str, ...] = ()
+    focus_terms: tuple[str, ...] = ()
+    relation_types: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class GraphPath:
     """图谱召回附带的关系链。
 
@@ -30,11 +48,13 @@ class GraphPath:
         nodes: 实体 ID 序列，长度比 relations 多 1。
         relations: 关系类型序列，如 `has_cause`、`belongs_to`。
         confidence: 路径置信度，用于与向量分数一起参与排序。
+        evidence: 沿路径的边出处，缺少原文的旧路径允许为空。
     """
 
     nodes: tuple[str, ...]
     relations: tuple[str, ...]
     confidence: float = 1.0
+    evidence: tuple[GraphEdgeEvidence, ...] = ()
 
     def as_readable(self) -> str:
         """渲染成人类可读的关系链，用于日志与前端调试展示。"""
@@ -60,6 +80,8 @@ class RetrievedChunk:
         metadata: 切片元数据，引用展示与过滤依赖它。
         rank: 在来源路内的排名，从 1 开始。RRF 只用 rank，不用 score。
         graph_paths: 图谱关系链。阶段 1~4 恒为 None。
+        graph_support: 有原文出处的路径质量信号。0 表示尚未验证边出处。
+        evidence_group: 需共同阅读的切片 ID，例如拆开的表头与数据行。
     """
 
     chunk_id: str
@@ -69,6 +91,8 @@ class RetrievedChunk:
     metadata: ChunkMetadata
     rank: int = 0
     graph_paths: tuple[GraphPath, ...] | None = None
+    graph_support: float = 0.0
+    evidence_group: tuple[str, ...] = ()
 
     @property
     def has_graph_context(self) -> bool:
