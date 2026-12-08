@@ -24,6 +24,16 @@ REWRITE_SYSTEM_PROMPT = """你是企业 IT 设备与测量仪器说明书的检�
 5. 使用简体中文，控制在一句话以内。"""
 
 
+RETRY_REWRITE_INSTRUCTION = """额外要求（本次是检索失败后的重写）：
+- 上一轮检索的上下文不满足要求，原因见下。请针对该原因调整查询。
+- 若原因是「型号/术语未命中」，把型号与部件名写全，必要时补上同义术语。
+- 若原因是「上下文与问题不相关」，改用说明书里更可能出现的表述，
+  例如把口语化问法换成「安装步骤」「量程选择」「故障代码说明」这类词。
+- 若提供了对话历史且本次问题省略了主语（如「那它的内存呢」），
+  请先根据历史把主语补全到查询里。
+- 不要重复上一轮的查询：重复的查询只会召回同一批结果。"""
+
+
 HYDE_SYSTEM_PROMPT = """你是企业 IT 设备与测量仪器说明书的撰写者。
 
 用户会提出一个售后技术问题。请写一段 150~250 字的简体中文段落，
@@ -49,6 +59,45 @@ def build_rewrite_messages(question: str) -> list[tuple[str, str]]:
     return [
         ("system", REWRITE_SYSTEM_PROMPT),
         ("user", question),
+    ]
+
+
+def build_retry_rewrite_messages(
+    question: str,
+    *,
+    history: tuple[dict[str, str], ...] = (),
+    hint: str = "",
+) -> list[tuple[str, str]]:
+    """构造「自修正重试」用的改写消息。
+
+    与 `build_rewrite_messages` 分开，而不是在同一个 Prompt 里加可选段落：
+    首轮改写被阶段 3 证明无收益、默认关闭，而重试改写是环的一部分。
+    两者的 Prompt 一旦混在一起，后续调其中一个就会悄悄影响另一个，
+    指标差异也就无法归因。
+
+    Args:
+        question: 用户原始问题。
+        history: 多轮历史，最近的在最后。为空表示单轮。
+        hint: 上一轮检索不合格的原因。
+
+    Returns:
+        `(role, content)` 列表。
+    """
+    lines: list[str] = []
+    if history:
+        lines.append("对话历史（从旧到新）：")
+        for item in history:
+            role = "用户" if item.get("role") == "user" else "助手"
+            lines.append(f"{role}：{item.get('content', '')}")
+        lines.append("")
+    lines.append(f"当前问题：{question}")
+    if hint:
+        lines.append(f"上一轮检索不合格的原因：{hint}")
+    lines.append("")
+    lines.append(RETRY_REWRITE_INSTRUCTION)
+    return [
+        ("system", REWRITE_SYSTEM_PROMPT),
+        ("user", "\n".join(lines)),
     ]
 
 

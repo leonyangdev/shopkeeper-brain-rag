@@ -16,11 +16,16 @@
   指标差异就无法归因到改写本身。
 """
 
+from collections.abc import Sequence
+
 from shopkeeper_brain.exceptions import GenerationError
 from shopkeeper_brain.generation.base import BaseLLM, LLMMessage
 from shopkeeper_brain.query.base import BaseQueryRewriter
 from shopkeeper_brain.query.cleanup import clean_single_block
-from shopkeeper_brain.query.prompts import build_rewrite_messages
+from shopkeeper_brain.query.prompts import (
+    build_retry_rewrite_messages,
+    build_rewrite_messages,
+)
 from shopkeeper_brain.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -57,14 +62,59 @@ class LLMQueryRewriter(BaseQueryRewriter):
         """
         if not question.strip():
             return question
+        return self._invoke(build_rewrite_messages(question), question)
 
-        messages = [
-            LLMMessage(role=role, content=content)
-            for role, content in build_rewrite_messages(question)
+    def rewrite_with_context(
+        self,
+        question: str,
+        *,
+        history: Sequence[dict[str, str]] = (),
+        hint: str = "",
+    ) -> str:
+        """带多轮历史与失败提示的改写（自修正重试使用）。
+
+        与 `rewrite` 的区别只在于 Prompt 里多了历史与「上一轮为什么不合格」。
+        没有这两样信息时退回普通改写 —— 把空历史拼进 Prompt 只会增加 token。
+
+        Args:
+            question: 用户原始问题。
+            history: 多轮历史。
+            hint: 上一轮检索不合格的原因。
+
+        Returns:
+            改写后的查询。失败时回退到原始问题。
+        """
+        if not question.strip():
+            return question
+        if not history and not hint:
+            return self.rewrite(question)
+        messages = build_retry_rewrite_messages(
+            question,
+            history=tuple(history),
+            hint=hint,
+        )
+        return self._invoke(messages, question)
+
+    def _invoke(self, messages: list[tuple[str, str]], question: str) -> str:
+        """统一的调用、清洗与回退逻辑。
+
+        为什么抽出一个私有方法：两条改写路径的「失败回退」与「清洗后为空
+        回退」必须完全一致，否则一旦某条路径漏了回退，开关打开时系统
+        就会因为一条空查询而检索不到任何结果。
+
+        Args:
+            messages: `(role, content)` 形式的消息。
+            question: 原始问题，作为回退值。
+
+        Returns:
+            清洗后的改写结果，或原始问题。
+        """
+        llm_messages = [
+            LLMMessage(role=role, content=content) for role, content in messages
         ]
         try:
             raw = self._llm.chat(
-                messages,
+                llm_messages,
                 temperature=0.0,
                 max_tokens=self._max_tokens,
             )

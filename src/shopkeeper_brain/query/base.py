@@ -15,6 +15,7 @@
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 
 
 class BaseQueryRewriter(ABC):
@@ -31,6 +32,34 @@ class BaseQueryRewriter(ABC):
             改写后的查询。实现必须在失败时回退到原始问题，
             保证开关开启不会让系统不可用。
         """
+
+    def rewrite_with_context(
+        self,
+        question: str,
+        *,
+        history: Sequence[dict[str, str]] = (),
+        hint: str = "",
+    ) -> str:
+        """带多轮历史与失败提示的改写。
+
+        为什么提供默认实现而不是再加一个抽象方法：阶段 6 之前的所有实现
+        （与测试替身）都只实现了 `rewrite`。若把它变成抽象方法，既有实现
+        会立刻不可实例化，而它们的语义并没有变化。默认实现转调 `rewrite`
+        保证兼容，需要利用历史与提示的实现再覆写。
+
+        为什么需要历史和提示：追问（「那它的内存呢？」）必须靠历史补全主语；
+        重试改写必须知道「上一轮为什么不合格」，否则只会把同一个查询
+        再检索一遍，白白多花一次 LLM 调用。
+
+        Args:
+            question: 用户原始问题。
+            history: 多轮历史，`{"role": "user"/"assistant", "content": ...}`。
+            hint: 上一轮检索不合格的原因，首轮为空字符串。
+
+        Returns:
+            改写后的查询。实现必须在失败时回退到原始问题。
+        """
+        return self.rewrite(question)
 
 
 class BaseHypotheticalDocumentGenerator(ABC):
