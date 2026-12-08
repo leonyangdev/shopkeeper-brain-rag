@@ -146,6 +146,7 @@ class FakePipeline:
         question: str,
         *,
         trace_id: str = "",
+        thread_id: str = "",
     ) -> Iterator[object]:
         state = self.retrieve(question, trace_id=trace_id)
         yield RetrievalCompleted(state=state)

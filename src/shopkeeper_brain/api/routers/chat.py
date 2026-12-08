@@ -85,7 +85,11 @@ def chat(
     )
     # 传入的是生成器对象，检索会在适配层的生产者线程中才真正执行，
     # 不会阻塞当前事件循环。
-    events = pipeline.stream_answer(question, trace_id=trace_id)
+    events = pipeline.stream_answer(
+        question,
+        trace_id=trace_id,
+        thread_id=payload.thread_id or "",
+    )
     return StreamingResponse(
         ui_message_stream(events, trace_id=trace_id),
         media_type="text/event-stream",

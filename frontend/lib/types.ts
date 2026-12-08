@@ -207,6 +207,12 @@ export interface MetricStep {
   hit_rate_5: number;
   complete_evidence_5?: number | null;
   latency: LatencyStats;
+  /** 自修正的代价；阶段 6 之前的报告没有这一节，后端会回 0。 */
+  self_correction: {
+    mean_llm_calls: number;
+    mean_attempts: number;
+    refused_rate: number;
+  };
   by_dimension: Record<string, DimensionMetrics>;
   ablation: Record<string, boolean>;
   pipeline: PipelineSnapshot;

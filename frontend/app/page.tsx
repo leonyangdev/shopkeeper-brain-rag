@@ -114,8 +114,14 @@ function ChatSession({
   const [input, setInput] = useState("");
   const [saveError, setSaveError] = useState("");
   const transport = useMemo(
-    () => new DefaultChatTransport({ api: `${API_BASE}/api/v1/chat` }),
-    [],
+    () =>
+      new DefaultChatTransport({
+        api: `${API_BASE}/api/v1/chat`,
+        // 会话 ID 传给后端：启用自修正时，Checkpointer 按它隔离多轮历史，
+        // 追问才能用到上一轮的答案。不传则后端按单轮处理，不读写历史。
+        body: { thread_id: conversationId },
+      }),
+    [conversationId],
   );
   const { messages, sendMessage, status, stop, error } = useChat({
     id: conversationId,

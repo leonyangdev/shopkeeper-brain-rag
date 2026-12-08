@@ -246,6 +246,14 @@ class PipelineSnapshot(BaseModel):
     top_k: int
 
 
+class SelfCorrectionStats(BaseModel):
+    """自修正的代价。阶段 6 之前的报告没有这一节，字段全部给默认值。"""
+
+    mean_llm_calls: float = 0.0
+    mean_attempts: float = 0.0
+    refused_rate: float = 0.0
+
+
 class MetricStep(BaseModel):
     """时间轴上的一个版本或消融步骤。"""
 
@@ -267,6 +275,7 @@ class MetricStep(BaseModel):
     hit_rate_5: float
     complete_evidence_5: float | None = None
     latency: LatencyStats
+    self_correction: SelfCorrectionStats = SelfCorrectionStats()
     by_dimension: dict[str, DimensionMetrics]
     ablation: dict[str, bool]
     pipeline: PipelineSnapshot
@@ -337,6 +346,13 @@ class ChatRequest(BaseModel):
         description="兼容 curl 的简化字段；与 messages 同时存在时优先使用它",
     )
     ablation: AblationOverrides | None = None
+    thread_id: str | None = Field(
+        default=None,
+        description=(
+            "会话 ID。启用自修正时用于多轮记忆（Checkpointer 按它隔离历史）；"
+            "省略或为空表示单轮问答，不读写任何历史。"
+        ),
+    )
 
 
 class CitationData(BaseModel):
