@@ -40,6 +40,9 @@ const EMPTY: ConversationState = {
 let snapshot: ConversationState = EMPTY;
 const listeners = new Set<() => void>();
 let loadPromise: Promise<void> | null = null;
+// 新建请求也必须合并：用户连点「新对话」时，多个调用共享同一个 POST，
+// 否则后端会在几百毫秒内收到多次创建，留下多条空会话。
+let createPromise: Promise<string> | null = null;
 
 function emit(next: ConversationState): void {
   snapshot = next;
@@ -135,25 +138,56 @@ export async function ensureConversation(): Promise<string> {
   return createConversation();
 }
 
-/** 新建对话并设为当前会话。 */
+/**
+ * 新建对话并设为当前会话。
+ *
+ * 并发调用共享同一个请求。FastAPI 的创建接口本身没有幂等键，前端必须在
+ * 入口处合并，否则连点按钮就会生成多条空记录。
+ */
 export async function createConversation(): Promise<string> {
-  const data = await createConversationApi();
-  const now = new Date().toISOString();
-  const item: ConversationSummary = {
-    id: data.conversation_id,
-    title: "",
-    created_at: now,
-    updated_at: now,
-    message_count: 0,
-  };
-  emit({
-    items: [item, ...snapshot.items],
-    activeId: item.id,
-    loading: false,
-    error: "",
-  });
-  writeActiveId(item.id);
-  return item.id;
+  if (createPromise) return createPromise;
+  createPromise = (async () => {
+    const data = await createConversationApi();
+    const now = new Date().toISOString();
+    const item: ConversationSummary = {
+      id: data.conversation_id,
+      title: "",
+      created_at: now,
+      updated_at: now,
+      message_count: 0,
+    };
+    emit({
+      items: [item, ...snapshot.items],
+      activeId: item.id,
+      loading: false,
+      error: "",
+    });
+    writeActiveId(item.id);
+    return item.id;
+  })();
+  try {
+    return await createPromise;
+  } finally {
+    createPromise = null;
+  }
+}
+
+/**
+ * 「新对话」按钮的入口：优先复用当前空会话或列表里的空会话。
+ *
+ * 只复用 message_count=0 的记录，不碰已有内容的对话。这样连续点击不会
+ * 每次都在数据库里新增一条空记录；若确实没有空会话，才走一次创建请求。
+ */
+export async function startNewConversation(): Promise<string> {
+  const active = snapshot.items.find((item) => item.id === snapshot.activeId);
+  if (active && active.message_count === 0) return active.id;
+
+  const reusable = snapshot.items.find((item) => item.message_count === 0);
+  if (reusable) {
+    setActive(reusable.id);
+    return reusable.id;
+  }
+  return createConversation();
 }
 
 export function setActiveConversation(id: string): void {

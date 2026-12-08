@@ -16,10 +16,10 @@ import { useEffect, useState } from "react";
 
 import { API_BASE } from "@/lib/api";
 import {
-  createConversation,
   deleteConversation,
   loadConversations,
   setActiveConversation,
+  startNewConversation,
   useConversations,
 } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
@@ -45,6 +45,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // 请求在途时禁用按钮，给用户明确反馈，也避免连续点击触发多次创建。
+  const [creating, setCreating] = useState(false);
   // API 文档入口的地址依赖运行时主机名（见 lib/api.ts），服务端渲染阶段
   // 拿不到；先渲染占位，挂载后再填入，避免水合前后 href 不一致。
   const [docsUrl, setDocsUrl] = useState("#");
@@ -65,14 +67,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   const startNewChat = () => {
+    if (creating) return;
+    setCreating(true);
     setSidebarOpen(false);
-    void createConversation()
+    void startNewConversation()
       .then(() => {
         if (pathname !== "/") router.push("/");
       })
       .catch(() => {
         // 失败时 store 已写入 error 文案，侧边栏会展示；这里只保证不跳页。
-      });
+      })
+      .finally(() => setCreating(false));
   };
 
   const openConversation = (id: string) => {
@@ -123,10 +128,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={startNewChat}
-            className="flex h-9 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted"
+            disabled={creating}
+            className="flex h-9 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
           >
             <SquarePen className="size-4" />
-            新对话
+            {creating ? "新建中…" : "新对话"}
           </button>
         </div>
 

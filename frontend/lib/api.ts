@@ -30,9 +30,37 @@ import type {
 // 部署到独立域名时用 NEXT_PUBLIC_API_BASE_URL 覆盖。
 const DEFAULT_API_PORT = "8000";
 
-function resolveApiBase(): string {
+function isLoopbackHost(hostname: string): boolean {
+  return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(hostname);
+}
+
+function configuredApiBase(): string | null {
   const configured = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
-  if (configured) return configured.replace(/\/$/, "");
+  if (!configured) return null;
+  const normalized = configured.replace(/\/$/, "");
+
+  // 本机开发常用 .env 写 localhost。手机通过局域网 IP 打开页面时，
+  // localhost 指向手机自己，必须忽略这个覆盖值，回退到页面主机名。
+  // 真实部署域名不受影响，仍按配置走。
+  if (typeof window !== "undefined") {
+    try {
+      const configuredHost = new URL(normalized).hostname;
+      if (
+        isLoopbackHost(configuredHost) &&
+        !isLoopbackHost(window.location.hostname)
+      ) {
+        return null;
+      }
+    } catch {
+      // 非绝对 URL 的配置不在这里判断，交给浏览器按原值使用。
+    }
+  }
+  return normalized;
+}
+
+function resolveApiBase(): string {
+  const configured = configuredApiBase();
+  if (configured) return configured;
   if (typeof window !== "undefined") {
     const { protocol, hostname } = window.location;
     return `${protocol}//${hostname}:${DEFAULT_API_PORT}`;
