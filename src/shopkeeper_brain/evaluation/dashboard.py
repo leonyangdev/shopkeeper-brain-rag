@@ -105,6 +105,28 @@ _STEPS: tuple[dict[str, Any], ...] = (
         "group": "ablation",
         "config": "D + 图谱多跳召回（2 跳，top-20）",
         "notes": "单一变量：只比 D 多开图谱召回，衡量关系链的独立贡献",
+    },
+    {
+        "key": "H_graph_provenance",
+        "report": "phase5_evidence/H_provenance_baseline.json",
+        "label": "H · 图谱原文出处基线",
+        "group": "ablation",
+        "config": "G + provenance 图谱策略",
+        "notes": (
+            "80 题；与 G 的差异包含图谱策略从 confidence 切到 provenance，"
+            "还包含图谱证据回查，不能把 G→H 当作纯技术增益"
+        ),
+        "rebaseline": True,
+    },
+    {
+        "key": "I_hop_evidence",
+        "report": "phase5_evidence/I_hop_completion.json",
+        "label": "I · + 多跳证据排序",
+        "group": "ablation",
+        "config": "H + 按跳精排 + 证据链补全",
+        "notes": (
+            "80 题；只比 H 多两项证据开关，验证多跳证据能否在固定 5 段预算内进入上下文"
+        ),
         "focus": True,
     },
 )
@@ -199,6 +221,7 @@ def _to_step(item: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     overall = metrics.get("overall") or {}
     recall = overall.get("recall") or {}
     hit_rate = overall.get("hit_rate") or {}
+    complete_evidence = overall.get("complete_evidence") or {}
     pipeline = report.get("pipeline_config") or {}
 
     by_dimension: dict[str, Any] = {}
@@ -208,6 +231,7 @@ def _to_step(item: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
             # out_of_scope 没有黄金 chunk，检索指标无定义；保留题数但不给数字。
             by_dimension[dimension] = {"evaluated": 0}
             continue
+        complete = bundle.get("complete_evidence") or {}
         by_dimension[dimension] = {
             "evaluated": bundle.get("evaluated", 0),
             "recall_5": round(float((bundle.get("recall") or {}).get("5", 0)) * 100, 2),
@@ -215,6 +239,10 @@ def _to_step(item: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
             "mrr_at_10": round(float(bundle.get("mrr_at_k", 0)), 4),
             "hit_rate_5": round(
                 float((bundle.get("hit_rate") or {}).get("5", 0)) * 100, 2
+            ),
+            # 旧报告没有这个指标，保留 None 让前端隐藏，而不是显示成 0。
+            "complete_evidence_5": (
+                round(float(complete.get("5", 0)) * 100, 2) if complete else None
             ),
         }
 
@@ -239,6 +267,11 @@ def _to_step(item: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
         },
         "mrr_at_10": round(float(overall.get("mrr_at_k", 0)), 4),
         "hit_rate_5": round(float(hit_rate.get("5", 0)) * 100, 2),
+        "complete_evidence_5": (
+            round(float(complete_evidence.get("5", 0)) * 100, 2)
+            if complete_evidence
+            else None
+        ),
         "latency": {
             "mean": float((report.get("latency_ms") or {}).get("mean", 0)),
             "p50": float((report.get("latency_ms") or {}).get("p50", 0)),

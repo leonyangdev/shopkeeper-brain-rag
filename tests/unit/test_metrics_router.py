@@ -34,6 +34,7 @@ def _report(recall_5: float, *, gaps: int = 0) -> dict:
                 "recall": {"1": recall_5 / 2, "3": recall_5 * 0.8, "5": recall_5},
                 "mrr_at_k": 0.5,
                 "hit_rate": {"5": 0.75},
+                "complete_evidence": {"1": 0.2, "3": 0.4, "5": 0.55},
                 "evaluated": 67,
             },
             "by_dimension": {
@@ -41,6 +42,7 @@ def _report(recall_5: float, *, gaps: int = 0) -> dict:
                     "recall": {"1": 0.1, "3": 0.2, "5": 0.3},
                     "mrr_at_k": 0.25,
                     "hit_rate": {"5": 0.4},
+                    "complete_evidence": {"1": 0.1, "3": 0.2, "5": 0.3},
                     "evaluated": 32,
                 },
                 "out_of_scope": {
@@ -84,6 +86,12 @@ def test_dashboard_orders_steps_and_scales_percentages(tmp_path: Path) -> None:
     assert dashboard["steps"][0]["rebaseline"] is False
     assert dashboard["steps"][1]["recall"]["5"] == 60.0
     assert dashboard["steps"][1]["latency"]["p95"] == 20.0
+    # 完整证据率同样在能力层换算成 0~100，前端不再重复乘 100。
+    assert dashboard["steps"][1]["complete_evidence_5"] == 55.0
+    assert (
+        dashboard["steps"][1]["by_dimension"]["single_hop"]["complete_evidence_5"]
+        == 30.0
+    )
     assert dashboard["focus_key"] == "D_rerank"
 
 

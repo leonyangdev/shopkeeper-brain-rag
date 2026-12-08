@@ -32,6 +32,11 @@ const SWITCH_LABELS: Array<[keyof MetricStep["ablation"], string]> = [
   ["enable_query_rewrite", "查询改写"],
   ["enable_hypothetical_document", "HyDE"],
   ["enable_graph_recall", "图谱召回"],
+  ["enable_hop_aware_reranking", "按跳精排"],
+  ["enable_evidence_completion", "证据链补全"],
+  ["enable_graph_score_fusion", "图分融合"],
+  ["enable_dynamic_top_k", "动态 Top K"],
+  ["enable_iterative_retrieval", "迭代检索"],
   ["enable_self_correction", "自修正"],
 ];
 
@@ -101,6 +106,12 @@ function MetricsReport({
   const focus = data.steps.find((step) => step.key === data.focus_key) ?? data.steps.at(-1);
   const baseline = data.steps[0];
   const previous = data.steps.at(-1);
+  // 证据完整率从 H 步才开始记录，用第一个有数字的步骤作为对比基准，
+  // 否则会拿旧版本的「无此指标」去算出一个假的增长。
+  const evidenceBase =
+    data.steps.find((step) => step.complete_evidence_5 != null) ?? baseline;
+  const multiHopComplete =
+    focus?.by_dimension.multi_hop?.complete_evidence_5 ?? null;
 
   if (!focus) return null;
 
@@ -130,7 +141,7 @@ function MetricsReport({
           </div>
         </header>
 
-        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <KpiCard
             label="Recall@5"
             value={focus.recall["5"]}
@@ -153,6 +164,18 @@ function MetricsReport({
             delta={focus.hit_rate_5 - baseline.hit_rate_5}
             deltaSuffix="pt"
             hint={`相对 ${baseline.label}`}
+          />
+          <KpiCard
+            label="证据完整率@5"
+            value={focus.complete_evidence_5 ?? 0}
+            suffix="%"
+            delta={(focus.complete_evidence_5 ?? 0) - (evidenceBase.complete_evidence_5 ?? 0)}
+            deltaSuffix="pt"
+            hint={
+              multiHopComplete == null
+                ? `相对 ${evidenceBase.label}`
+                : `整体；多跳 ${multiHopComplete}%`
+            }
           />
           <KpiCard
             label="P95 检索延迟"

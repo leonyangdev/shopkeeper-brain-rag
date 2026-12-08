@@ -175,6 +175,7 @@ export interface DimensionMetrics {
   recall_5?: number;
   mrr_at_10?: number;
   hit_rate_5?: number;
+  complete_evidence_5?: number | null;
 }
 
 export interface PipelineSnapshot {
@@ -204,6 +205,7 @@ export interface MetricStep {
   recall: Record<"1" | "3" | "5", number>;
   mrr_at_10: number;
   hit_rate_5: number;
+  complete_evidence_5?: number | null;
   latency: LatencyStats;
   by_dimension: Record<string, DimensionMetrics>;
   ablation: Record<string, boolean>;
