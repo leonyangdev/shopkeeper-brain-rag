@@ -1,0 +1,174 @@
+{
+  "generated_at": "2026-12-08T01:25:49.083811+00:00",
+  "eval_set": "data/eval/retrieval_set.jsonl",
+  "split": "all",
+  "top_k": 20,
+  "questions_total": 80,
+  "questions_scored": 68,
+  "groups": [
+    {
+      "key": "H_self_correction",
+      "label": "H = G + 自修正回环",
+      "baseline": "G_graph",
+      "report_path": "data/eval/reports/phase6/H_self_correction.json",
+      "ablation_config": {
+        "enable_dense_recall": true,
+        "enable_dynamic_top_k": false,
+        "enable_evidence_completion": false,
+        "enable_fusion": true,
+        "enable_graph_recall": true,
+        "enable_graph_score_fusion": false,
+        "enable_hop_aware_reranking": false,
+        "enable_hypothetical_document": false,
+        "enable_iterative_retrieval": false,
+        "enable_query_rewrite": false,
+        "enable_rerank": true,
+        "enable_self_correction": true,
+        "enable_sparse_recall": true
+      },
+      "config_fingerprint": "63dfc73a",
+      "metrics": {
+        "recall": {
+          "1": 0.3358,
+          "3": 0.5588,
+          "5": 0.6765
+        },
+        "mrr_at_k": 0.5512,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.75
+        },
+        "complete_evidence": {
+          "1": 0.2794,
+          "3": 0.5,
+          "5": 0.6176
+        },
+        "hit_k": 5,
+        "evaluated": 68,
+        "skipped": 12
+      },
+      "by_dimension": {
+        "single_hop": {
+          "recall": {
+            "1": 0.2812,
+            "3": 0.5312,
+            "5": 0.75
+          },
+          "mrr_at_k": 0.4625,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "complete_evidence": {
+            "1": 0.2812,
+            "3": 0.5312,
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 32,
+          "skipped": 0
+        },
+        "multi_hop": {
+          "recall": {
+            "1": 0.2083,
+            "3": 0.4375,
+            "5": 0.4688
+          },
+          "mrr_at_k": 0.5996,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.75
+          },
+          "complete_evidence": {
+            "1": 0,
+            "3": 0.25,
+            "5": 0.25
+          },
+          "hit_k": 5,
+          "evaluated": 16,
+          "skipped": 0
+        },
+        "exact_code": {
+          "recall": {
+            "1": 0.5417,
+            "3": 0.75,
+            "5": 0.7917
+          },
+          "mrr_at_k": 0.7017,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.8333
+          },
+          "complete_evidence": {
+            "1": 0.5,
+            "3": 0.6667,
+            "5": 0.75
+          },
+          "hit_k": 5,
+          "evaluated": 12,
+          "skipped": 0
+        },
+        "table_figure": {
+          "recall": {
+            "1": 0.5,
+            "3": 0.625,
+            "5": 0.625
+          },
+          "mrr_at_k": 0.5833,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.625
+          },
+          "complete_evidence": {
+            "1": 0.5,
+            "3": 0.625,
+            "5": 0.625
+          },
+          "hit_k": 5,
+          "evaluated": 8,
+          "skipped": 0
+        },
+        "out_of_scope": {
+          "recall": {
+            "1": 0.0,
+            "3": 0.0,
+            "5": 0.0
+          },
+          "mrr_at_k": 0.0,
+          "mrr_k": 10,
+          "hit_rate": {
+            "5": 0.0
+          },
+          "complete_evidence": {
+            "1": 0.0,
+            "3": 0.0,
+            "5": 0.0
+          },
+          "hit_k": 5,
+          "evaluated": 0,
+          "skipped": 12
+        }
+      },
+      "latency_ms": {
+        "mean": 6400.6,
+        "p50": 2616.2,
+        "p95": 14783.7,
+        "max": 21657.3
+      },
+      "graph": {
+        "questions_with_recall": 78,
+        "recall_rate": 0.975,
+        "mean_candidates": 10.26,
+        "paths_total": 1532
+      },
+      "self_correction": {
+        "questions": 80,
+        "mean_llm_calls": 0.7,
+        "mean_attempts": 1.7,
+        "retried_questions": 28,
+        "refused_questions": 28,
+        "refused_rate": 0.35
+      }
+    }
+  ]
+}
