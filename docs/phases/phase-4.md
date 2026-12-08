@@ -31,7 +31,8 @@
 |---|---|---|
 | `/` | 对话 | 流式答案、检索过程、结构化引用、停止生成 |
 | `/documents` | 文档管理 | 上传 PDF、轮询索引进度、搜索、删除、重复提示 |
-| `/debug` | 检索调试 | 8 个消融开关、分路召回、最终上下文、耗时与指纹 |
+| `/debug` | 检索调试 | 13 个消融开关、分路召回、最终上下文、耗时与指纹 |
+| `/metrics` | 指标报告 | 80 题消融趋势、分维度 Recall、证据完整率与延迟 |
 
 ## 2. 接口一览
 
@@ -44,6 +45,7 @@
 | `DELETE` | `/api/v1/documents/{doc_id}` | 物理删除文档及全部切片 |
 | `POST` | `/api/v1/chat` | SSE 流式问答 |
 | `POST` | `/api/v1/retrieve` | 检索调试，支持请求级消融覆盖 |
+| `GET` | `/api/v1/metrics` | 聚合 `data/eval/reports/` 下的消融报告，供 `/metrics` 页面使用 |
 
 Swagger：`http://localhost:8000/docs`，ReDoc：`http://localhost:8000/redoc`。
 
@@ -163,6 +165,17 @@ queued → indexing → active
 
 页面默认从 `/health` 读取服务端开关，不硬编码默认值。开启查询改写或 HyDE 会产生 LLM 费用，页面已显式提示；图谱召回与自修正分别锁定在阶段 5、6。
 
+### 5.1 指标报告页
+
+`/metrics` 读取 `GET /api/v1/metrics`，不重新跑评测，只聚合 `data/eval/reports/` 下已经落盘的报告。页面展示：
+
+- A~I 的 Recall@1/3/5、MRR、HitRate 与 P95 趋势；
+- 分维度 Recall@5 热力图；
+- 当前聚焦步骤的完整开关快照与 `config_fingerprint`；
+- 阶段 5.1 新增的「证据完整率@5」卡片。
+
+新增报告只要放进 `data/eval/reports/` 并在 `evaluation/dashboard.py` 的 `_STEPS` 里登记，前端无需改动。阶段 5.1 的 H/I 两步就是这样接入的，详见[阶段 5.1](/phases/phase-5-evidence)。
+
 ## 6. 启动方式
 
 ```bash
@@ -193,7 +206,7 @@ VS Code 中使用「▶ 一键启动全栈（开发）」可并行启动三者�
 | 前端 `npm run typecheck` | 通过 |
 | 前端 `npm run build` | 通过 |
 | 后端 `uv run ruff check src tests` | 通过 |
-| 后端 `uv run pytest -q` | 199 passed（含 4 项 Milvus 集成测试） |
+| 后端 `uv run pytest -q` | 301 passed（含集成测试） |
 | 检索指标无回归 | D 配置（稀疏 + 精排）Recall@5 **68.38%**（68 题口径），与阶段 3 一致 |
 
 ## 8. 本地排障

@@ -10,9 +10,10 @@
 | `enums.py` | 跨模块共享的枚举。全部继承 `str`，便于直接写入 Milvus 与 JSON |
 | `document.py` | `ParsedDocument`（解析产物）与 `DocumentMetadata`（持久化元数据） |
 | `chunk.py` | `Chunk` 与 `ChunkMetadata`，检索的最小单元 |
-| `retrieval.py` | `RetrievedChunk`、`GraphPath`，召回结果 |
+| `retrieval.py` | `RetrievedChunk`、`GraphPath`，召回结果与路径出处 |
+| `evidence.py` | `EvidenceHop`、`EvidenceBudget`、`evidence_hops`，多跳证据需求 |
 | `answer.py` | `Answer`、`Citation`，含引用校验 |
-| `ablation.py` | `AblationConfig`，八个消融开关 |
+| `ablation.py` | `AblationConfig`，十三个消融开关 |
 | `graph.py` | `Entity`、`Relation`、`ExtractionResult`，图谱预留 |
 
 ## 三个关键设计
@@ -44,6 +45,8 @@
 | `ChunkMetadata.parent_chunk_id` | `chunk.py` | 阶段 5（Small-to-Big） |
 | `Entity` / `Relation` | `graph.py` | 阶段 5 |
 | `enable_graph_recall` | `ablation.py` | 阶段 5 |
+| `GraphPath.relation_chunk_ids` / `rerank_score` | `retrieval.py` | 阶段 5.1 |
+| `enable_hop_aware_reranking` / `enable_evidence_completion` | `ablation.py` | 阶段 5.1 |
 | `enable_self_correction` | `ablation.py` | 阶段 6 |
 
 ## 动手练习

@@ -84,7 +84,8 @@ export default defineConfig({
         {
           text: '阶段 5 · 知识图谱',
           items: [
-            { text: '总览与验收数据', link: '/phases/phase-5' }
+            { text: '总览与验收数据', link: '/phases/phase-5' },
+            { text: '5.1 多跳证据排序', link: '/phases/phase-5-evidence' }
           ]
         }
       ],
