@@ -147,6 +147,7 @@ def build_report(
             ),
             "paths_total": graph_paths_total,
         },
+        "self_correction": _self_correction_section(outcomes),
         "multi_hop_evidence": {
             "complete_context_questions": sum(
                 outcome.context_ids is not None
@@ -187,6 +188,48 @@ def build_report(
                 for outcome in multi_hop
             ],
         },
+    }
+
+
+def _self_correction_section(outcomes: list[QueryOutcome]) -> dict[str, object]:
+    """汇总自修正的收益与代价。
+
+    为什么必须和指标放在同一份报告里：自修正会提升召回（多轮改写能纠正跑偏
+    的查询），但代价是每多一轮就多一次 LLM 调用与一轮检索延迟。只报指标
+    不报调用次数，等于把「变贵了」藏起来；而只报调用次数不报指标，
+    又无法判断这笔钱花得值不值。
+
+    阶段 5 的报告里这一节全部为 0 —— 那些题没有走自修正，`attempts` 恒为 1、
+    `llm_calls` 恒为 0。这是刻意的：字段存在但为零，才能让看板把 G 与 H
+    放在同一张表里比较。
+
+    Args:
+        outcomes: 各题检索结果。
+
+    Returns:
+        可直接 JSON 序列化的统计。
+    """
+    total = len(outcomes)
+    if not total:
+        return {
+            "questions": 0,
+            "mean_llm_calls": 0.0,
+            "mean_attempts": 0.0,
+            "retried_questions": 0,
+            "refused_questions": 0,
+            "refused_rate": 0.0,
+        }
+    return {
+        "questions": total,
+        "mean_llm_calls": round(
+            sum(outcome.llm_calls for outcome in outcomes) / total, 2
+        ),
+        "mean_attempts": round(
+            sum(outcome.attempts for outcome in outcomes) / total, 2
+        ),
+        "retried_questions": sum(outcome.attempts > 1 for outcome in outcomes),
+        "refused_questions": sum(outcome.refused for outcome in outcomes),
+        "refused_rate": round(sum(outcome.refused for outcome in outcomes) / total, 4),
     }
 
 
@@ -273,6 +316,19 @@ def format_console_table(report: dict[str, object]) -> str:
         f"延迟：mean={latency['mean']}ms  p50={latency['p50']}ms  "
         f"p95={latency['p95']}ms  max={latency['max']}ms"
     )
+    self_correction = report.get("self_correction") or {}
+    assert isinstance(self_correction, dict)
+    if self_correction.get("mean_attempts", 1) > 1 or self_correction.get(
+        "mean_llm_calls"
+    ):
+        # 只在真的走了自修正时打印：阶段 5 的报告全为零，打印一行 0 会让人
+        # 误以为「自修正跑了但没重试」。
+        lines.append(
+            f"自修正：平均 LLM 调用 {self_correction['mean_llm_calls']} 次  "
+            f"平均检索轮次 {self_correction['mean_attempts']}  "
+            f"重试题数 {self_correction['retried_questions']}  "
+            f"拒答率 {self_correction['refused_rate']}"
+        )
     gaps = report.get("annotation_gaps") or []
     assert isinstance(gaps, list)
     if gaps:

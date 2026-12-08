@@ -145,7 +145,7 @@ def test_metrics_endpoint_returns_dashboard(client: TestClient) -> None:
     body = response.json()
     assert body["code"] == "OK"
     assert [step["key"] for step in body["data"]["steps"]] == ["v2_0", "D_rerank"]
-    assert body["data"]["roadmap"][0]["key"] == "agentic_rag"
+    assert body["data"]["roadmap"][0]["key"] == "ragas_evaluation"
 
 
 def test_metrics_endpoint_returns_404_when_dir_missing(tmp_path: Path) -> None:

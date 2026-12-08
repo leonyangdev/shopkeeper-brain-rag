@@ -152,6 +152,17 @@ MATRIX_GROUPS: tuple[dict[str, object], ...] = (
         "enable": ("dense", "sparse", "fusion", "rerank", "graph"),
         "disable": ("query_rewrite", "hypothetical_document", "self_correction"),
     },
+    {
+        # 阶段 6：单一变量原则下只比 G 多开自修正。查询改写保持关闭 ——
+        # 环里的「重试改写」不受该开关约束（见 RAGPipeline.rewrite 的说明），
+        # 所以这里关掉它不会让自修正失效，反而能避免把 E 组的无条件改写成
+        # 混进 H 的增益里。
+        "key": "H_self_correction",
+        "label": "H = G + 自修正回环",
+        "baseline": "G_graph",
+        "enable": ("dense", "sparse", "fusion", "rerank", "graph", "self_correction"),
+        "disable": ("query_rewrite", "hypothetical_document"),
+    },
 )
 
 
@@ -212,7 +223,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--matrix",
         action="store_true",
-        help="按 PLAN §5.5 自动跑 A~G 消融实验，输出每组报告与汇总表",
+        help="按 PLAN §5.5 自动跑 A~H 消融实验，输出每组报告与汇总表",
+    )
+    parser.add_argument(
+        "--groups",
+        default=None,
+        metavar="KEYS",
+        help=(
+            "只跑矩阵中的指定组，逗号分隔，如 `H_self_correction`。"
+            "用于在已有 A~G 报告的基础上单独补测新组，不必重跑全部基线"
+        ),
     )
     parser.add_argument(
         "--output-dir",
@@ -269,6 +289,12 @@ def build_pipeline(
         context_top_k=settings.rerank_top_k,
         tenant_id=settings.default_tenant_id,
         evidence_budget=settings.evidence_budget,
+        max_retry=settings.max_retry,
+        context_quality_threshold=settings.context_quality_threshold,
+        context_quality_min_strength=settings.context_quality_min_strength,
+        context_quality_min_coverage=settings.context_quality_min_coverage,
+        grounding_min_overlap=settings.grounding_min_overlap,
+        history_turns=settings.agent_history_turns,
     )
 
 
@@ -340,6 +366,12 @@ def run_evaluation(
                 evidence_completed_chunks=state.evidence_completed_chunks,
                 evidence_required_hops=state.evidence_required_hops,
                 evidence_covered_hops=state.evidence_covered_hops,
+                # 自修正的代价与收益必须一起记录：H 组的指标若不配这三个数字，
+                # 就无法判断提升是否值得。
+                llm_calls=state.llm_calls,
+                attempts=state.attempts,
+                refused=state.refused,
+                context_quality=state.quality_score,
             )
         )
         logger.info(
@@ -430,6 +462,28 @@ def build_annotation_gaps(selected: list[EvalQuestion]) -> list[dict[str, str]]:
     ]
 
 
+def _selected_groups(args: argparse.Namespace) -> tuple[dict[str, object], ...]:
+    """按 `--groups` 筛选要跑的矩阵组。
+
+    Args:
+        args: 命令行参数。
+
+    Returns:
+        选中的组定义，顺序与 `MATRIX_GROUPS` 一致（保证汇总表顺序稳定）。
+
+    Raises:
+        ValueError: 出现未知组名。
+    """
+    if not args.groups:
+        return MATRIX_GROUPS
+    wanted = {item.strip() for item in str(args.groups).split(",") if item.strip()}
+    known = {str(group["key"]) for group in MATRIX_GROUPS}
+    unknown = wanted - known
+    if unknown:
+        raise ValueError(f"未知的矩阵组: {sorted(unknown)}；可用组: {sorted(known)}")
+    return tuple(group for group in MATRIX_GROUPS if str(group["key"]) in wanted)
+
+
 def run_matrix(
     args: argparse.Namespace,
     settings: Settings,
@@ -448,9 +502,15 @@ def run_matrix(
     Returns:
         进程退出码。
     """
-    # 图谱启用时输出到 phase5，避免覆盖阶段 3 的 A~F 报告；
-    # 未启用时 G 组与 D 组完全相同，仍写 phase3 便于对照。
-    report_set = "phase5" if settings.neo4j_enabled else "phase3"
+    # 组筛选：默认跑完整矩阵（现在到 H）。补测单个新组时用 --groups，
+    # 避免为了一个变量重跑前面所有基线（那是几分钟到十几分钟的模型延迟）。
+    groups = _selected_groups(args)
+    # 目录按「最新阶段」命名：包含自修正的矩阵写进 phase6，
+    # 这样看板取新组时不会和历史报告混在同一层目录里。
+    if any("self_correction" in tuple(group["enable"]) for group in groups):  # type: ignore[arg-type]
+        report_set = "phase6"
+    else:
+        report_set = "phase5" if settings.neo4j_enabled else "phase3"
     output_dir = args.output_dir or (settings.eval_report_dir / report_set)
     output_dir.mkdir(parents=True, exist_ok=True)
     if not settings.neo4j_enabled:
@@ -492,7 +552,7 @@ def run_matrix(
         "iterative_retrieval",
         "evidence_completion",
     )
-    for group in MATRIX_GROUPS:
+    for group in groups:
         key = str(group["key"])
         label = str(group["label"])
         pipeline = build_pipeline(
@@ -573,6 +633,7 @@ def write_matrix_summary(
                 "by_dimension": metrics["by_dimension"],
                 "latency_ms": report["latency_ms"],
                 "graph": report.get("graph", {}),
+                "self_correction": report.get("self_correction", {}),
             }
         )
 
@@ -606,7 +667,7 @@ def _render_matrix_markdown(summary: dict[str, object]) -> str:
     groups = summary["groups"]
     assert isinstance(groups, list)
     lines: list[str] = [
-        "# 消融矩阵（A~G）",
+        "# 消融矩阵（A~H）",
         "",
         "- **评测集**：`" + str(summary["eval_set"]) + "`",
         "- **划分**：`" + str(summary["split"]) + "`",
@@ -623,8 +684,8 @@ def _render_matrix_markdown(summary: dict[str, object]) -> str:
         "> Δ 的对照关系：B vs A、C vs B、D vs C、E vs D、F vs D。"
         "E 与 F 是平行对照，F 不与 E 比较。",
         "",
-        "| 组 | Recall@1 | Recall@3 | Recall@5 | ΔR@5 | MRR@10 | ΔMRR | HitRate@5 | mean ms | p95 ms |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| 组 | Recall@1 | Recall@3 | Recall@5 | ΔR@5 | MRR@10 | ΔMRR | HitRate@5 | 平均LLM | mean ms | p95 ms |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     by_key = {
         str(group["key"]): group
@@ -643,17 +704,22 @@ def _render_matrix_markdown(summary: dict[str, object]) -> str:
         r5 = float(recall["5"])
         mrr = float(metrics["mrr_at_k"])
         baseline_key = group.get("baseline")
-        if baseline_key is None:
+        baseline_group = by_key.get(str(baseline_key)) if baseline_key else None
+        if not isinstance(baseline_group, dict):
+            # 只补测部分组时基线不在本次结果里（例如只跑 H，G 来自上一轮）。
+            # 缺基线就留空，而不是拿别的组冒充 —— 错误的对照比没有对照更糟。
             delta_r5 = "—"
             delta_mrr = "—"
         else:
-            baseline_group = by_key[str(baseline_key)]
             baseline_metrics = baseline_group["metrics"]
             assert isinstance(baseline_metrics, dict)
             baseline_recall = baseline_metrics["recall"]
             assert isinstance(baseline_recall, dict)
             delta_r5 = f"{(r5 - float(baseline_recall['5'])) * 100:+.2f} pp"
             delta_mrr = f"{mrr - float(baseline_metrics['mrr_at_k']):+.4f}"
+        self_correction = group.get("self_correction") or {}
+        assert isinstance(self_correction, dict)
+        mean_llm = float(self_correction.get("mean_llm_calls", 0.0))
         lines.append(
             "| "
             + f"{group['label']} "
@@ -664,6 +730,7 @@ def _render_matrix_markdown(summary: dict[str, object]) -> str:
             + f"| {mrr:.4f} "
             + f"| {delta_mrr} "
             + f"| {float(hit['5']):.4f} "
+            + f"| {mean_llm:.2f} "
             + f"| {float(latency['mean']):.0f} "
             + f"| {float(latency['p95']):.0f} |"
         )
@@ -735,6 +802,9 @@ def _render_matrix_markdown(summary: dict[str, object]) -> str:
             "逐对打分，因此延迟差异是真实代价，不应只看指标。",
             "- **`out_of_scope` 不参与检索指标**：12 道题没有黄金 chunk，"
             "强行计入会把分母撑大或除零。",
+            "- **「平均LLM」是每题的平均 LLM 调用次数**：H 组每多一轮重试就多一次"
+            "改写调用，这个数字和 p95 延迟一起构成自修正的代价。"
+            "A~G 组没有自修正，该列恒为 0。",
         ]
     )
     return "\n".join(lines) + "\n"

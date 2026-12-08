@@ -129,6 +129,19 @@ _STEPS: tuple[dict[str, Any], ...] = (
         ),
         "focus": True,
     },
+    {
+        "key": "J_self_correction",
+        "report": "phase6/H_self_correction.json",
+        "label": "J · + 自修正回环",
+        "group": "ablation",
+        "config": "G + LangGraph 自修正（最多重试 2 次）",
+        "notes": (
+            "80 题；单一变量只比 G 多开 enable_self_correction。"
+            "指标之外必须同时看「平均 LLM 调用次数」与 p95 延迟 —— "
+            "多轮改写纠正查询偏差的代价就体现在这两列"
+        ),
+        "focus": False,
+    },
 )
 
 _GENERATION_FILES: tuple[tuple[str, str], ...] = (
@@ -137,15 +150,16 @@ _GENERATION_FILES: tuple[tuple[str, str], ...] = (
 )
 
 # 后续阶段占位。状态只写「计划中」，不预填任何指标 —— 没跑过就没有数字。
-# 阶段 5 的图谱召回已由 G 组评测，不再登记为计划项。
+# 阶段 5 的图谱召回由 G 组评测、阶段 6 的自修正由 H 组评测，均已登记进
+# `_STEPS`，不再作为计划项。
 _ROADMAP: tuple[dict[str, str], ...] = (
     {
-        "key": "agentic_rag",
-        "label": "Agentic RAG",
-        "stage": "阶段 6",
+        "key": "ragas_evaluation",
+        "label": "RAGAS 生成质量评测",
+        "stage": "阶段 7",
         "status": "planned",
-        "switch": "enable_self_correction",
-        "note": "自修正回环与工具调用，指标待流程稳定后补测",
+        "switch": "",
+        "note": "faithfulness / answer relevancy / context precision / context recall",
     },
 )
 
@@ -277,6 +291,18 @@ def _to_step(item: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
             "p50": float((report.get("latency_ms") or {}).get("p50", 0)),
             "p95": float((report.get("latency_ms") or {}).get("p95", 0)),
             "max": float((report.get("latency_ms") or {}).get("max", 0)),
+        },
+        # 自修正的代价。旧报告没有这一节，一律回 0，前端据此隐藏那一列。
+        "self_correction": {
+            "mean_llm_calls": float(
+                (report.get("self_correction") or {}).get("mean_llm_calls", 0)
+            ),
+            "mean_attempts": float(
+                (report.get("self_correction") or {}).get("mean_attempts", 0)
+            ),
+            "refused_rate": float(
+                (report.get("self_correction") or {}).get("refused_rate", 0)
+            ),
         },
         "by_dimension": by_dimension,
         "ablation": report.get("ablation_config") or {},

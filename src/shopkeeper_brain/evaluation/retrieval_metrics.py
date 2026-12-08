@@ -52,6 +52,14 @@ class QueryOutcome:
     evidence_completed_chunks: int = 0
     evidence_required_hops: int = 0
     evidence_covered_hops: int = 0
+    # ── 自修正（阶段 6） ──
+    # 这三个字段只在启用自修正时有意义，但必须与指标写在同一份报告里：
+    # 「指标涨了多少」和「多花了几次 LLM 调用、多检索了几轮」要能并列比较，
+    # 否则无法判断这个提升值不值得上线。
+    llm_calls: int = 0
+    attempts: int = 1
+    refused: bool = False
+    context_quality: float = 0.0
 
     @property
     def is_scored(self) -> bool:
