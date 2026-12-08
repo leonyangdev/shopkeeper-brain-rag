@@ -1,0 +1,376 @@
+{
+  "generated_at": "2026-12-07T13:49:24.943595+00:00",
+  "eval_set": "data/eval/retrieval_set.jsonl",
+  "eval_set_version": "retrieval_set",
+  "split": "dev",
+  "top_k": 20,
+  "questions_total": 20,
+  "questions_scored": 17,
+  "questions_skipped_no_gold": 3,
+  "annotation_gaps": [],
+  "dimension_counts": {
+    "single_hop": 8,
+    "multi_hop": 4,
+    "exact_code": 3,
+    "table_figure": 2,
+    "out_of_scope": 3
+  },
+  "ablation_config": {
+    "enable_dense_recall": true,
+    "enable_dynamic_top_k": false,
+    "enable_evidence_completion": false,
+    "enable_fusion": true,
+    "enable_graph_recall": true,
+    "enable_graph_score_fusion": false,
+    "enable_hop_aware_reranking": false,
+    "enable_hypothetical_document": false,
+    "enable_iterative_retrieval": false,
+    "enable_query_rewrite": false,
+    "enable_rerank": true,
+    "enable_self_correction": false,
+    "enable_sparse_recall": true
+  },
+  "config_fingerprint": "5359d977",
+  "pipeline_config": {
+    "parser_strategy": "mineru",
+    "mineru_tier": "standard",
+    "image_vision_enabled": true,
+    "chunk_strategy": "best_practice",
+    "chunk_size": 300,
+    "chunk_overlap": 30,
+    "embedding_model": "BAAI/bge-m3",
+    "embedding_device": "auto",
+    "reranker_model": "BAAI/bge-reranker-v2-m3",
+    "rerank_device": "auto",
+    "dense_top_k": 20,
+    "dense_search_ef": 512,
+    "sparse_top_k": 30,
+    "fusion_top_k": 50,
+    "rrf_k": 60,
+    "rrf_weight_dense": 1.0,
+    "rrf_weight_sparse": 1.0,
+    "rerank_candidate_top_k": 50,
+    "rerank_output_top_k": 20,
+    "question_ids_file": null,
+    "neo4j_enabled": true,
+    "graph_entity_types": [
+      "Product",
+      "Component",
+      "Feature",
+      "Fault",
+      "Cause",
+      "Solution"
+    ],
+    "graph_max_hops": 2,
+    "graph_top_k": 20,
+    "graph_retrieval_strategy": "provenance",
+    "milvus_collection": "shopkeeper_brain_chunks",
+    "neo4j_database": "neo4j",
+    "graph_source_chunk_limit": 384,
+    "graph_min_evidence_chars": 6,
+    "rrf_weight_graph": 1.0,
+    "evidence_budget": {
+      "extra_per_hop": 8,
+      "hop_candidates": 16,
+      "iteration_candidates": 6,
+      "iteration_queries": 2,
+      "completion_seeds": 8,
+      "graph_weight": 0.1
+    },
+    "graph_extract_strategy_setting": "rules",
+    "graph_extract_model": null,
+    "graph_extract_window_chars": 1500
+  },
+  "metrics": {
+    "overall": {
+      "recall": {
+        "1": 0.2647,
+        "3": 0.6078,
+        "5": 0.8137
+      },
+      "mrr_at_k": 0.5681,
+      "mrr_k": 10,
+      "hit_rate": {
+        "5": 0.8824
+      },
+      "complete_evidence": {
+        "1": 0.1765,
+        "3": 0.5294,
+        "5": 0.7647
+      },
+      "hit_k": 5,
+      "evaluated": 17,
+      "skipped": 3
+    },
+    "by_dimension": {
+      "single_hop": {
+        "recall": {
+          "1": 0.25,
+          "3": 0.5,
+          "5": 0.875
+        },
+        "mrr_at_k": 0.4573,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.875
+        },
+        "complete_evidence": {
+          "1": 0.25,
+          "3": 0.5,
+          "5": 0.875
+        },
+        "hit_k": 5,
+        "evaluated": 8,
+        "skipped": 0
+      },
+      "multi_hop": {
+        "recall": {
+          "1": 0.25,
+          "3": 0.7083,
+          "5": 0.7083
+        },
+        "mrr_at_k": 0.75,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 1.0
+        },
+        "complete_evidence": {
+          "1": 0,
+          "3": 0.5,
+          "5": 0.5
+        },
+        "hit_k": 5,
+        "evaluated": 4,
+        "skipped": 0
+      },
+      "exact_code": {
+        "recall": {
+          "1": 0.5,
+          "3": 0.8333,
+          "5": 1.0
+        },
+        "mrr_at_k": 0.8333,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 1.0
+        },
+        "complete_evidence": {
+          "1": 0.3333,
+          "3": 0.6667,
+          "5": 1
+        },
+        "hit_k": 5,
+        "evaluated": 3,
+        "skipped": 0
+      },
+      "table_figure": {
+        "recall": {
+          "1": 0.0,
+          "3": 0.5,
+          "5": 0.5
+        },
+        "mrr_at_k": 0.25,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.5
+        },
+        "complete_evidence": {
+          "1": 0,
+          "3": 0.5,
+          "5": 0.5
+        },
+        "hit_k": 5,
+        "evaluated": 2,
+        "skipped": 0
+      },
+      "out_of_scope": {
+        "recall": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "mrr_at_k": 0.0,
+        "mrr_k": 10,
+        "hit_rate": {
+          "5": 0.0
+        },
+        "complete_evidence": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "hit_k": 5,
+        "evaluated": 0,
+        "skipped": 3
+      }
+    }
+  },
+  "latency_ms": {
+    "mean": 2358.0,
+    "p50": 2396.0,
+    "p95": 2600.3,
+    "max": 2666.9
+  },
+  "graph": {
+    "questions_with_recall": 18,
+    "recall_rate": 0.9,
+    "mean_candidates": 9.8,
+    "paths_total": 342
+  },
+  "multi_hop_evidence": {
+    "complete_context_questions": 2,
+    "iteration_queries": 0,
+    "completed_chunks": 0,
+    "questions": [
+      {
+        "id": "q033",
+        "required_hops": 0,
+        "covered_hops": 0,
+        "iteration_queries": 0,
+        "completed_chunks": 0,
+        "context_chunk_ids": [
+          "83b318be-c28e-554f-9e02-170eb039dbec_c0022",
+          "83b318be-c28e-554f-9e02-170eb039dbec_c0028",
+          "83b318be-c28e-554f-9e02-170eb039dbec_c0021",
+          "83b318be-c28e-554f-9e02-170eb039dbec_c0027",
+          "83b318be-c28e-554f-9e02-170eb039dbec_c0019"
+        ],
+        "gold_ranks": {
+          "graph": {
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0090": 8,
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0028": 2
+          },
+          "fusion": {
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0090": 4,
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0028": 2
+          },
+          "rerank_input": {
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0090": 4,
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0028": 2
+          },
+          "final": {
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0090": 17,
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0028": 2
+          },
+          "context": {
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0090": null,
+            "83b318be-c28e-554f-9e02-170eb039dbec_c0028": 2
+          }
+        }
+      },
+      {
+        "id": "q034",
+        "required_hops": 0,
+        "covered_hops": 0,
+        "iteration_queries": 0,
+        "completed_chunks": 0,
+        "context_chunk_ids": [
+          "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002",
+          "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0003",
+          "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0013",
+          "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0008",
+          "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0004"
+        ],
+        "gold_ranks": {
+          "graph": {
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002": 1,
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0013": 3
+          },
+          "fusion": {
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002": 1,
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0013": 3
+          },
+          "rerank_input": {
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002": 1,
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0013": 3
+          },
+          "final": {
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002": 1,
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0013": 3
+          },
+          "context": {
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002": 1,
+            "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0013": 3
+          }
+        }
+      },
+      {
+        "id": "q043",
+        "required_hops": 0,
+        "covered_hops": 0,
+        "iteration_queries": 0,
+        "completed_chunks": 0,
+        "context_chunk_ids": [
+          "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0121",
+          "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0122",
+          "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0111",
+          "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0110",
+          "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0014"
+        ],
+        "gold_ranks": {
+          "graph": {
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0121": 1,
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0111": 4
+          },
+          "fusion": {
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0121": 1,
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0111": 4
+          },
+          "rerank_input": {
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0121": 1,
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0111": 4
+          },
+          "final": {
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0121": 1,
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0111": 3
+          },
+          "context": {
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0121": 1,
+            "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0111": 3
+          }
+        }
+      },
+      {
+        "id": "q045",
+        "required_hops": 0,
+        "covered_hops": 0,
+        "iteration_queries": 0,
+        "completed_chunks": 0,
+        "context_chunk_ids": [
+          "586a9d43-5545-59e2-b053-87789ed2a272_c0002",
+          "586a9d43-5545-59e2-b053-87789ed2a272_c0004",
+          "586a9d43-5545-59e2-b053-87789ed2a272_c0000",
+          "586a9d43-5545-59e2-b053-87789ed2a272_c0036",
+          "586a9d43-5545-59e2-b053-87789ed2a272_c0048"
+        ],
+        "gold_ranks": {
+          "graph": {
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0004": null,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0063": 1,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0067": null
+          },
+          "fusion": {
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0004": 9,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0063": 19,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0067": null
+          },
+          "rerank_input": {
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0004": 9,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0063": 19,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0067": null
+          },
+          "final": {
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0004": 2,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0063": null,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0067": null
+          },
+          "context": {
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0004": 2,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0063": null,
+            "586a9d43-5545-59e2-b053-87789ed2a272_c0067": null
+          }
+        }
+      }
+    ]
+  }
+}
