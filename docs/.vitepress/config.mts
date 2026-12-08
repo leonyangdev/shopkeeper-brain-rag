@@ -87,6 +87,12 @@ export default defineConfig({
             { text: '总览与验收数据', link: '/phases/phase-5' },
             { text: '5.1 多跳证据排序', link: '/phases/phase-5-evidence' }
           ]
+        },
+        {
+          text: '阶段 6 · Agentic RAG',
+          items: [
+            { text: '自修正闭环与代价', link: '/phases/phase-6' }
+          ]
         }
       ],
       '/source/': [

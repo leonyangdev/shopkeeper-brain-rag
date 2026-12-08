@@ -57,7 +57,13 @@
 
 阶段 5 实测：45 文件 → 38 文档、2,592 切片，0 失败；图谱 **2,862 实体 / 4,028 关系**，切片实体覆盖 **98.1%**；抽取 1,241 次调用，实际费用 ≈ **¥2.36**；D → G 单一变量对比 Recall@5 **68.38% → 69.85%（+1.47 pp）**、HitRate@5 **76.47% → 77.94%**，`single_hop` +3.12 pp，`multi_hop` 无提升（原因见阶段页）。后端 **294 项测试**通过。完整说明见[阶段 5 · 知识图谱](docs/phases/phase-5.md)。
 
-下一步：阶段 6 · Agentic RAG 自修正闭环。
+**阶段 6 · Agentic RAG（LangGraph 自修正闭环） —— 已完成。**
+
+阶段 6 交付：`orchestration/` 编排层（`AgentState` 只放原始类型 + `AgentRunContext` 承载重对象、七个独立节点、唯一条件路由、进程级 `InMemorySaver`、`build_rag_graph()`）、`RAGPipeline` 抽出 `recall` / `rank` 并支持图执行（对外接口不变、开关关闭即回退直线）、带历史与失败提示的 `rewrite_with_context`、节点级可追踪日志、评测矩阵 H 组与「平均 LLM 调用 / P95 延迟 / 拒答率」三列。
+
+阶段 6 实测：80 题 G → H 单一变量，机制全部达标（重试 ≤ 2 次、耗尽必拒答、逐节点可追踪、`thread_id` 多轮记忆生效、关闭开关行为与阶段 5 一致），但**指标未提升**：Recall@5 **69.85% → 67.65%（−2.20 pp）**，`multi_hop` 持平，`exact_code` +4.17 pp；代价为平均 LLM 调用 **0.70** 次、平均检索轮次 **1.70**、P95 **2943 → 14784 ms**、拒答率 **35%**。28 道重试题全部拒答且多轮 `top_score` 与候选数完全相同，说明瓶颈在质量判据校准与改写策略而非图结构。根因与下一步见[阶段 6 · Agentic RAG](docs/phases/phase-6.md)。后端 **323 项测试**通过。
+
+下一步：阶段 7 · RAGAS 生成质量评测。
 
 ## 快速开始
 
@@ -117,6 +123,7 @@ cd frontend && npm run typecheck && npm run build   # 前端类型与生产构�
 ## 文档
 
 - [文档站](docs/index.md) —— 快速启动、架构说明、源码阅读指引（`make docs-dev` 本地预览）
+- [阶段 6 · Agentic RAG](docs/phases/phase-6.md) —— 自修正闭环、质量判据设计与 G→H 实测结果（含负结果分析）
 - [阶段 5 · 知识图谱](docs/phases/phase-5.md) —— schema、抽取流程、三路召回与 A~G 验收数据
 - [知识图谱架构](docs/architecture/knowledge-graph.md) —— 封闭 schema、锚点、缓存与降级的设计取舍
 - [阶段 4 · API 与前端](docs/phases/phase-4.md) —— 接口契约、SSE 协议、文档管理与前端联调
@@ -142,6 +149,7 @@ src/shopkeeper_brain/
 ├── query/           查询理解
 ├── knowledge_graph/ 知识图谱
 ├── generation/      答案生成
+├── orchestration/   Agentic RAG 状态图（阶段 6）
 ├── pipeline/        编排
 ├── evaluation/      评测
 ├── api/             HTTP 服务
