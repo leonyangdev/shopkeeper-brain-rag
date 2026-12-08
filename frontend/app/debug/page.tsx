@@ -391,6 +391,9 @@ function stageKeyOf(frame: StageFrame): NodeKey | null {
   if (frame.stage !== "recall") return frame.stage;
   if (frame.payload.source === "dense") return "dense";
   if (frame.payload.source === "sparse") return "sparse";
+  // 图谱召回与精排后的图谱增强共用 graph 这个来源名/阶段名，节点必须区分开，
+  // 否则召回帧会把「图谱增强」节点提前点亮，画布上并行被显示成串行。
+  if (frame.payload.source === "graph") return "graphRecall";
   return null;
 }
 

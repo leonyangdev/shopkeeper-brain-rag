@@ -35,6 +35,18 @@ const FUSION_METHOD_LABEL: Record<FusionStagePayload["method"], string> = {
 };
 
 /**
+ * 召回节点 → 召回帧里的来源名。
+ *
+ * 只有图谱这一路两边不同名：节点叫 `graphRecall`（与精排后的图谱增强
+ * `graph` 区分），后端帧里的来源仍是 `graph`。其余节点名与来源名一致。
+ */
+const RECALL_SOURCE_OF_NODE: Record<"dense" | "sparse" | "graphRecall", string> = {
+  dense: "dense",
+  sparse: "sparse",
+  graphRecall: "graph",
+};
+
+/**
  * 节点详情面板。
  *
  * 画布只回答「走到哪一步」，真正要排查的 chunk 明细放在这里：面板常驻会
@@ -78,9 +90,11 @@ export function StagePanel({
           <QuestionDetail question={question} topK={topK} switches={switches} />
         )}
         {nodeKey === "query" && <QueryDetail payload={stageData.query} />}
-        {(nodeKey === "dense" || nodeKey === "sparse") && (
+        {(nodeKey === "dense" ||
+          nodeKey === "sparse" ||
+          nodeKey === "graphRecall") && (
           <ChunkList
-            chunks={stageData.recall[nodeKey]?.chunks ?? []}
+            chunks={stageData.recall[RECALL_SOURCE_OF_NODE[nodeKey]]?.chunks ?? []}
             emptyText="该路召回还没有产出数据。"
           />
         )}
@@ -295,7 +309,7 @@ function ChunkList({
 
 function PathList({ paths }: { paths: string[] }) {
   if (paths.length === 0) {
-    return <Empty text="阶段 4 使用空对象图谱实现，暂无关系链。" />;
+    return <Empty text="暂无关系链：问题未链接到图谱实体，或增强器为空实现。" />;
   }
   return (
     <Section title={`关系链 · ${paths.length} 条`}>

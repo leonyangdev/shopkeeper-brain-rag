@@ -22,6 +22,9 @@ export type NodeKey =
   | "query"
   | "dense"
   | "sparse"
+  // 图谱召回与稠密、稀疏同属并行召回，节点名不能叫 graph —— 那个名字属于
+  // 精排之后的图谱增强，两者共用一个开关但处在链路的不同位置。
+  | "graphRecall"
   | "fusion"
   | "rerank"
   | "context"
@@ -47,11 +50,15 @@ export interface StageNodeData extends Record<string, unknown> {
 export type StageNode = Node<StageNodeData, "stage">;
 
 const NODE_WIDTH = 176;
+// 节点卡片的实际高度（标题 + 副标题 + 指标行 + 内边距）。只用于给纵向堆叠
+// 的并行组留间距，不需要像素级精确 —— 估小了会让第二行贴住召回组。
+const NODE_HEIGHT = 96;
 const COLUMN_PITCH = 236;
 const MAIN_Y = 90;
 const RECALL_TOP = 10;
-const RECALL_BOTTOM = 170;
+const RECALL_PITCH = 160;
 const SECOND_ROW_Y = 400;
+const ROW_GAP = 44;
 
 /**
  * 节点所在行。
@@ -65,6 +72,7 @@ const ROW_OF: Record<NodeKey, 0 | 1> = {
   query: 0,
   dense: 0,
   sparse: 0,
+  graphRecall: 0,
   fusion: 0,
   rerank: 1,
   context: 1,
@@ -77,19 +85,25 @@ export const NODE_META: Record<NodeKey, { title: string; subtitle: string }> = {
   query: { title: "查询理解", subtitle: "改写 · HyDE" },
   dense: { title: "稠密召回", subtitle: "BGE-M3 向量" },
   sparse: { title: "稀疏召回", subtitle: "词权重向量" },
+  graphRecall: { title: "图谱召回", subtitle: "实体链接 · 多跳路径" },
   fusion: { title: "RRF 融合", subtitle: "倒数排名融合" },
   rerank: { title: "BGE 精排", subtitle: "cross-encoder" },
   context: { title: "上下文", subtitle: "截断送入 Prompt" },
-  graph: { title: "图谱增强", subtitle: "阶段 5 接入" },
+  graph: { title: "图谱增强", subtitle: "为上下文附加关系链" },
   generation: { title: "LLM 生成", subtitle: "DeepSeek" },
 };
 
 /**
  * 画布上会出现的节点分组。
  *
- * 分组而不是平铺列表：稠密与稀疏召回是并行的，必须同时处于「运行中」，
+ * 分组而不是平铺列表：稠密、稀疏与图谱召回是并行的，必须同时处于「运行中」，
  * 按顺序点亮会把并行伪装成串行。
  * 关闭的模块直接不出现在分组里 —— 画布只反映真实执行的链路。
+ *
+ * 图谱在链路里出现两次，位置与职责都不同，不能合并成一个节点：
+ * - `graphRecall` 与稠密/稀疏并列，是第三路召回，参与 RRF 融合；
+ * - `graph` 在上下文之后，只给已选中的切片附加关系链，不引入新候选。
+ * 两者共用 `enable_graph_recall` 开关，因为后端装配时图谱增强同样由它决定。
  */
 export function visibleGroups(
   switches: AblationSwitches,
@@ -99,6 +113,7 @@ export function visibleGroups(
   const recall: NodeKey[] = [];
   if (switches.enable_dense_recall) recall.push("dense");
   if (switches.enable_sparse_recall) recall.push("sparse");
+  if (switches.enable_graph_recall) recall.push("graphRecall");
   if (recall.length > 0) groups.push(recall);
   // RRF 只有在两路以上召回时才有意义；单路时融合阶段只是直出，不画节点。
   if (switches.enable_fusion && recall.length > 1) groups.push(["fusion"]);
@@ -138,6 +153,14 @@ export function buildFlowGraph(input: FlowGraphInput): {
     columnOfRow[row] += 1;
   }
 
+  // 并行召回组会纵向堆叠，三路全开时最下面一路会压到第二行上。
+  // 第二行按实际路数下移，保证节点之间始终留出间距。
+  const recallSize = groups.reduce((max, group) => Math.max(max, group.length), 1);
+  const secondRowY = Math.max(
+    SECOND_ROW_Y,
+    RECALL_TOP + (recallSize - 1) * RECALL_PITCH + NODE_HEIGHT + ROW_GAP,
+  );
+
   const nodes: StageNode[] = [];
   for (const group of groups) {
     for (const key of group) {
@@ -150,12 +173,12 @@ export function buildFlowGraph(input: FlowGraphInput): {
             ? "running"
             : "idle";
       const x = (columns.get(key) ?? 0) * COLUMN_PITCH;
-      const rowY = ROW_OF[key] === 0 ? MAIN_Y : SECOND_ROW_Y;
+      const rowY = ROW_OF[key] === 0 ? MAIN_Y : secondRowY;
+      // 组内按注册顺序自上而下堆叠，而不是写死「dense 在上、其余在下」：
+      // 关掉稠密只留稀疏与图谱时，写死的判断会让两路重叠在同一个位置。
       const y =
         group.length > 1
-          ? key === "dense"
-            ? RECALL_TOP
-            : RECALL_BOTTOM
+          ? RECALL_TOP + group.indexOf(key) * RECALL_PITCH
           : rowY;
       const meta = NODE_META[key];
       nodes.push({

@@ -268,7 +268,7 @@ export const ABLATION_LABELS: Record<keyof AblationSwitches, string> = {
   enable_hypothetical_document: "HyDE 假设文档",
   enable_dense_recall: "稠密召回",
   enable_sparse_recall: "稀疏召回",
-  enable_graph_recall: "图谱召回（阶段 5）",
+  enable_graph_recall: "图谱召回",
   enable_fusion: "RRF 融合",
   enable_rerank: "BGE 精排",
   enable_self_correction: "自修正（阶段 6）",
