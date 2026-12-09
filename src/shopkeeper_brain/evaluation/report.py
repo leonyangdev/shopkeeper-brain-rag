@@ -238,6 +238,277 @@ def _self_correction_section(outcomes: list[QueryOutcome]) -> dict[str, object]:
     }
 
 
+RAGAS_METRIC_LABELS: dict[str, str] = {
+    "faithfulness": "忠实度",
+    "answer_relevancy": "答案相关性",
+    "context_precision": "上下文精确率",
+    "context_recall": "上下文召回率",
+}
+
+
+def build_ragas_report(
+    *,
+    tag: str,
+    split: str,
+    eval_set_path: Path,
+    ablation: AblationConfig,
+    agentic: AgenticConfig,
+    summary: dict[str, object],
+    samples: list[dict[str, object]],
+    judge: dict[str, object],
+    pipeline_config: dict[str, object],
+    change: str = "",
+) -> dict[str, object]:
+    """构建 RAGAS 生成质量报告。
+
+    为什么不复用 `build_report`：检索报告的指标是「同一套公式算所有题」，
+    而 RAGAS 的四个指标有各自的适用条件（拒答题不评忠实度、无参考答案
+    不评上下文召回）。指标语义不同，报告结构就不能强行统一 —— 否则
+    看板会把两套口径混进同一张趋势图。
+
+    Args:
+        tag: 本次运行的标签，如 `round0_dev`。看板按标签排序展示。
+        split: 本次跑的划分（`dev` / `test` / `all`）。
+        eval_set_path: 评测集路径，写入报告便于追溯题目版本。
+        ablation: 开关快照。
+        agentic: 自修正参数快照。
+        summary: `ragas_runner.summarize_ragas` 的汇总结果。
+        samples: 逐题明细，用于复盘哪道题拉低了指标。
+        judge: 裁判模型与指标版本快照。
+        pipeline_config: 检索与生成的非消融配置（上下文条数、Prompt 版本等）。
+        change: 本轮相对上一轮改了什么。调优对比报告的核心就是这一句，
+            没有它，两列数字的差异只能靠猜。
+
+    Returns:
+        可直接 JSON 序列化的报告字典。
+    """
+    return {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "tag": tag,
+        "split": split,
+        "change": change,
+        "eval_set": str(eval_set_path),
+        "eval_set_version": eval_set_path.stem,
+        "questions_total": summary.get("questions", 0),
+        "answered": summary.get("answered", 0),
+        "refused": summary.get("refused", 0),
+        "errors": summary.get("errors", 0),
+        "metrics": summary.get("metrics", {}),
+        "by_dimension": summary.get("by_dimension", {}),
+        "refusal": summary.get("refusal", {}),
+        "latency_ms": summary.get("latency_ms", {}),
+        "ablation_config": ablation.as_dict(),
+        "agentic_config": agentic.as_dict(),
+        "config_fingerprint": config_fingerprint(ablation, agentic),
+        "pipeline_config": pipeline_config,
+        "judge": judge,
+        "samples": samples,
+    }
+
+
+def format_ragas_markdown(report: dict[str, object]) -> str:
+    """把单轮 RAGAS 报告渲染成 Markdown。
+
+    Args:
+        report: `build_ragas_report` 的返回值。
+
+    Returns:
+        Markdown 文本。
+    """
+    lines: list[str] = []
+    tag = str(report.get("tag", ""))
+    lines.append(f"# RAGAS 生成质量评测 · {tag}")
+    lines.append("")
+    lines.append(f"- 评测集：`{report.get('eval_set')}`（{report.get('split')}）")
+    lines.append(
+        f"- 题数：{report.get('questions_total')}，作答 {report.get('answered')}，"
+        f"拒答 {report.get('refused')}，调用失败 {report.get('errors')}"
+    )
+    if change := str(report.get("change", "")):
+        lines.append(f"- 本轮改动：{change}")
+    judge = report.get("judge") or {}
+    if isinstance(judge, dict):
+        lines.append(
+            f"- 裁判模型：`{judge.get('model', '')}`（温度 {judge.get('temperature', 0)}，"
+            f"seed {judge.get('seed', '')}）"
+        )
+    lines.append(f"- 配置指纹：`{report.get('config_fingerprint', '')}`")
+    lines.append("")
+
+    lines.append("## 四项指标")
+    lines.append("")
+    lines.append("| 指标 | 均值 | 计分题数 | 跳过 |")
+    lines.append("|---|---:|---:|---:|")
+    metrics = report.get("metrics") or {}
+    assert isinstance(metrics, dict)
+    for name, label in RAGAS_METRIC_LABELS.items():
+        bundle = metrics.get(name) or {}
+        if not isinstance(bundle, dict):
+            continue
+        lines.append(
+            f"| {label}（{name}） | {float(bundle.get('mean', 0)):.4f} | "
+            f"{bundle.get('scored', 0)} | {bundle.get('skipped', 0)} |"
+        )
+    lines.append("")
+
+    refusal = report.get("refusal") or {}
+    assert isinstance(refusal, dict)
+    lines.append("## 拒答")
+    lines.append("")
+    lines.append(f"- 整体拒答率：{float(refusal.get('rate', 0)) * 100:.2f}%")
+    lines.append(
+        f"- `out_of_scope` 拒答率："
+        f"{float(refusal.get('out_of_scope_rate', 0)) * 100:.2f}%"
+        f"（{refusal.get('out_of_scope_questions', 0)} 题）"
+    )
+    lines.append("")
+
+    by_dimension = report.get("by_dimension") or {}
+    assert isinstance(by_dimension, dict)
+    if by_dimension:
+        lines.append("## 分维度")
+        lines.append("")
+        lines.append(
+            "| 维度 | 题数 | 忠实度 | 答案相关性 | 上下文精确率 | 上下文召回率 |"
+        )
+        lines.append("|---|---:|---:|---:|---:|---:|")
+        for dimension, bundle in by_dimension.items():
+            if not isinstance(bundle, dict):
+                continue
+            dimension_metrics = bundle.get("metrics") or {}
+            if not isinstance(dimension_metrics, dict):
+                continue
+            cells = []
+            for name in RAGAS_METRIC_LABELS:
+                item = dimension_metrics.get(name) or {}
+                cells.append(
+                    f"{float(item.get('mean', 0)):.4f}"
+                    if isinstance(item, dict)
+                    else "—"
+                )
+            lines.append(
+                f"| {dimension} | {bundle.get('questions', 0)} | "
+                + " | ".join(cells)
+                + " |"
+            )
+        lines.append("")
+
+    lines.append("## 低分题（忠实度或答案相关性 < 0.6）")
+    lines.append("")
+    samples = report.get("samples") or []
+    assert isinstance(samples, list)
+    low = [
+        sample
+        for sample in samples
+        if isinstance(sample, dict)
+        and any(
+            value is not None and value < 0.6
+            for value in (
+                (sample.get("scores") or {}).get("faithfulness"),
+                (sample.get("scores") or {}).get("answer_relevancy"),
+            )
+        )
+    ]
+    if not low:
+        lines.append("无。")
+    else:
+        lines.append("| 题号 | 维度 | 忠实度 | 答案相关性 | 拒答原因 |")
+        lines.append("|---|---|---:|---:|---|")
+        for sample in low:
+            scores = sample.get("scores") or {}
+            lines.append(
+                f"| {sample.get('id')} | {sample.get('dimension')} | "
+                f"{_score_text(scores.get('faithfulness'))} | "
+                f"{_score_text(scores.get('answer_relevancy'))} | "
+                f"{sample.get('refused_reason') or '—'} |"
+            )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def format_ragas_comparison(reports: list[dict[str, object]]) -> str:
+    """渲染多轮调优的对比表。
+
+    为什么以「轮次」为列而不是行：调优的叙述顺序是「改了什么 → 指标怎么变」，
+    指标横排能让读者一次看到每个指标在各轮之间的走势。每轮改动写在表格
+    下方，避免宽表被备注撑爆。
+
+    Args:
+        reports: 按时间顺序排列的 RAGAS 报告。
+
+    Returns:
+        Markdown 文本。
+    """
+    lines: list[str] = ["# RAGAS 调优前后对比", ""]
+    if not reports:
+        lines.append("没有可对比的报告。")
+        return "\n".join(lines)
+
+    tags = [str(report.get("tag", "")) for report in reports]
+    lines.append("| 指标 | " + " | ".join(tags) + " |")
+    lines.append("|---" * (len(tags) + 1) + "|")
+
+    for name, label in RAGAS_METRIC_LABELS.items():
+        cells: list[str] = []
+        for report in reports:
+            metrics = report.get("metrics") or {}
+            bundle = metrics.get(name) if isinstance(metrics, dict) else None
+            cells.append(
+                f"{float(bundle.get('mean', 0)):.4f}"
+                if isinstance(bundle, dict)
+                else "—"
+            )
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+
+    for key, label in (
+        ("answered", "作答题数"),
+        ("refused", "拒答题数"),
+        ("errors", "调用失败"),
+    ):
+        lines.append(
+            f"| {label} | "
+            + " | ".join(str(report.get(key, 0)) for report in reports)
+            + " |"
+        )
+
+    lines.append(
+        "| out_of_scope 拒答率 | "
+        + " | ".join(
+            f"{float((report.get('refusal') or {}).get('out_of_scope_rate', 0)) * 100:.2f}%"
+            for report in reports
+        )
+        + " |"
+    )
+    lines.append(
+        "| P95 延迟 | "
+        + " | ".join(
+            f"{float((report.get('latency_ms') or {}).get('p95', 0)):.0f}ms"
+            for report in reports
+        )
+        + " |"
+    )
+    lines.append(
+        "| 配置指纹 | "
+        + " | ".join(f"`{report.get('config_fingerprint', '')}`" for report in reports)
+        + " |"
+    )
+    lines.append("")
+
+    lines.append("## 每轮改动")
+    lines.append("")
+    for report in reports:
+        lines.append(
+            f"- **{report.get('tag')}**：{report.get('change') or '基线，无改动'}"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _score_text(value: object) -> str:
+    """把可能为 `None` 的分数渲染成表格单元格。"""
+    return f"{float(value):.4f}" if isinstance(value, int | float) else "—"
+
+
 def write_report(path: Path, report: dict[str, object]) -> None:
     """把报告写入 JSON 文件。
 

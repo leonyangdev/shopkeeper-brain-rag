@@ -290,6 +290,22 @@ class Settings(BaseSettings):
     # ── 评测 ──
     eval_set_path: Path = Path("data/eval/retrieval_set.jsonl")
     eval_report_dir: Path = Path("data/eval/reports")
+    # RAGAS 裁判模型。留空表示复用生成模型；能单独配置是为了换更便宜的模型
+    # 或让另一个厂商来评，避免「自己评自己」的系统性偏袒。
+    ragas_judge_model: str = ""
+    # 裁判温度固定为 0：同一个样本重复评两次必须得到同一个分数，
+    # 否则「调优前后对比」的差异可能只是裁判抖动。
+    ragas_judge_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    ragas_judge_max_tokens: int = Field(default=2048, gt=0)
+    # 并发评分的样本数。每道题要拆成若干次裁判调用，并发太高会触发
+    # 云 API 限流，表现为大量 429 与空结果；4 是保守值。
+    ragas_concurrency: int = Field(default=4, gt=0)
+    # 写进报告作为复现意图声明。部分厂商不支持 seed，此时它只是元数据，
+    # 真正保证可复现的是「温度 0 + 固定题集 + 配置快照」。
+    ragas_seed: int = 2026
+    # 裁判响应的磁盘缓存。重复跑同一配置时命中缓存，既省钱又能减少
+    # 模型侧波动；缓存 key 由 ragas 按 Prompt 内容生成。
+    ragas_cache_dir: Path = Path("data/ragas_cache")
 
     # ── 前端 ──
     next_public_api_base_url: str = "http://localhost:8000"
