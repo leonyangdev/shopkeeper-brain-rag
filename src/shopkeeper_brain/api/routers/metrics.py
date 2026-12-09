@@ -27,7 +27,8 @@ router = APIRouter(prefix="/metrics", tags=["指标报告"])
     summary="指标看板数据",
     description=(
         "汇总 v2.0 至今的检索指标、消融增益、分维度表现、延迟与生成行为，"
-        "并给出 GraphRAG / Agentic RAG 的路线图占位。数据只读，不会触发评测。"
+        "以及阶段 7 的 RAGAS 生成质量逐轮结果（忠实度、答案相关性、"
+        "上下文精确率与召回率）。数据只读，不会触发评测。"
     ),
     responses={
         404: {"model": ErrorResponse, "description": "没有任何评测报告"},

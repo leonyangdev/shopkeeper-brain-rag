@@ -118,6 +118,81 @@ def test_dashboard_raises_when_no_report(tmp_path: Path) -> None:
         build_dashboard(tmp_path)
 
 
+def _ragas_report(tag: str, *, generated_at: str, faithfulness: float) -> dict:
+    """构造一份最小 RAGAS 报告。"""
+    return {
+        "generated_at": generated_at,
+        "tag": tag,
+        "split": "dev",
+        "change": "上下文条数 5 → 8",
+        "questions_total": 20,
+        "answered": 17,
+        "refused": 3,
+        "errors": 0,
+        "metrics": {
+            "faithfulness": {"mean": faithfulness, "scored": 17, "skipped": 3},
+            "answer_relevancy": {"mean": 0.8, "scored": 17, "skipped": 3},
+            "context_precision": {"mean": 0.7, "scored": 17, "skipped": 3},
+            "context_recall": {"mean": 0.6, "scored": 17, "skipped": 3},
+        },
+        "by_dimension": {
+            "single_hop": {
+                "questions": 8,
+                "metrics": {
+                    "faithfulness": {"mean": 0.9, "scored": 8, "skipped": 0},
+                },
+            }
+        },
+        "refusal": {
+            "rate": 0.15,
+            "out_of_scope_rate": 1.0,
+            "out_of_scope_questions": 3,
+        },
+        "latency_ms": {"mean": 1000.0, "p50": 900.0, "p95": 1500.0},
+        "pipeline_config": {"context_top_k": 5, "system_prompt_sha1": "abc123"},
+        "judge": {"model": "judge-model"},
+        "config_fingerprint": "fp000001",
+    }
+
+
+def test_dashboard_builds_ragas_rounds(tmp_path: Path) -> None:
+    """RAGAS 报告按时间排序，均值换算成百分比，并保留每轮改动说明。"""
+    eval_dir = _write_eval_dir(tmp_path)
+    phase7 = eval_dir / "reports" / "phase7"
+    phase7.mkdir()
+    # 故意让文件名顺序与时间顺序相反，验证排序依据是 generated_at。
+    (phase7 / "b_round.json").write_text(
+        json.dumps(
+            _ragas_report(
+                "round1", generated_at="2026-12-09T02:00:00+00:00", faithfulness=0.88
+            )
+        ),
+        encoding="utf-8",
+    )
+    (phase7 / "a_round.json").write_text(
+        json.dumps(
+            _ragas_report(
+                "round0", generated_at="2026-12-09T01:00:00+00:00", faithfulness=0.8
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    dashboard = build_dashboard(eval_dir)
+
+    runs = dashboard["ragas"]
+    assert [run["tag"] for run in runs] == ["round0", "round1"]
+    assert runs[1]["metrics"]["faithfulness"] == {
+        "mean": 88.0,
+        "scored": 17,
+        "skipped": 3,
+    }
+    assert runs[1]["refusal"]["out_of_scope_rate"] == 100.0
+    assert runs[1]["by_dimension"]["single_hop"]["faithfulness"]["mean"] == 90.0
+    assert runs[1]["change"] == "上下文条数 5 → 8"
+    assert runs[1]["judge_model"] == "judge-model"
+
+
 class _FakeContainer:
     """只暴露看板路由用到的配置。"""
 
@@ -145,7 +220,9 @@ def test_metrics_endpoint_returns_dashboard(client: TestClient) -> None:
     body = response.json()
     assert body["code"] == "OK"
     assert [step["key"] for step in body["data"]["steps"]] == ["v2_0", "D_rerank"]
-    assert body["data"]["roadmap"][0]["key"] == "ragas_evaluation"
+    # 阶段 7 落地后 RAGAS 不再作为计划项；没有规划阶段时列表为空。
+    assert body["data"]["roadmap"] == []
+    assert body["data"]["ragas"] == []
 
 
 def test_metrics_endpoint_returns_404_when_dir_missing(tmp_path: Path) -> None:

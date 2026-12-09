@@ -150,18 +150,9 @@ _GENERATION_FILES: tuple[tuple[str, str], ...] = (
 )
 
 # 后续阶段占位。状态只写「计划中」，不预填任何指标 —— 没跑过就没有数字。
-# 阶段 5 的图谱召回由 G 组评测、阶段 6 的自修正由 H 组评测，均已登记进
-# `_STEPS`，不再作为计划项。
-_ROADMAP: tuple[dict[str, str], ...] = (
-    {
-        "key": "ragas_evaluation",
-        "label": "RAGAS 生成质量评测",
-        "stage": "阶段 7",
-        "status": "planned",
-        "switch": "",
-        "note": "faithfulness / answer relevancy / context precision / context recall",
-    },
-)
+# 阶段 7 的 RAGAS 由 `phase7/` 下的报告单独汇总（见 `_build_ragas`），
+# 不再作为计划项；阶段 8 是容器化与文档，不产生新指标。
+_ROADMAP: tuple[dict[str, str], ...] = ()
 
 _REVIEWED_JUDGEMENTS = {"正确", "部分正确", "错误", "拒答"}
 
@@ -186,6 +177,9 @@ def build_dashboard(eval_dir: Path) -> dict[str, Any]:
 
     candidates = [report_dir / item["report"] for item in _STEPS]
     candidates += [generation_dir / name for _, name in _GENERATION_FILES]
+    ragas_dir = report_dir / "phase7"
+    if ragas_dir.is_dir():
+        candidates += sorted(ragas_dir.glob("*.json"))
     signature = tuple(path.stat().st_mtime for path in candidates if path.exists())
 
     global _cache
@@ -220,11 +214,15 @@ def build_dashboard(eval_dir: Path) -> dict[str, Any]:
         ),
         "steps": steps,
         "generation": _build_generation(generation_dir),
+        "ragas": _build_ragas(report_dir),
         "roadmap": [dict(item) for item in _ROADMAP],
     }
     _cache = (signature, dashboard)
     logger.info(
-        "指标看板已聚合", steps=len(steps), generation=len(dashboard["generation"])
+        "指标看板已聚合",
+        steps=len(steps),
+        generation=len(dashboard["generation"]),
+        ragas=len(dashboard["ragas"]),
     )
     return dashboard
 
@@ -361,6 +359,93 @@ def _build_generation(generation_dir: Path) -> list[dict[str, Any]]:
             }
         )
     return stats
+
+
+_RAGAS_METRIC_NAMES: tuple[str, ...] = (
+    "faithfulness",
+    "answer_relevancy",
+    "context_precision",
+    "context_recall",
+)
+
+
+def _build_ragas(report_dir: Path) -> list[dict[str, Any]]:
+    """阶段 7 的 RAGAS 报告 → 看板的逐轮数据。
+
+    为什么单独成节而不并入 `steps`：检索指标是 0~1 的召回率，RAGAS 是
+    答案质量分，两者量纲与含义都不同。混进同一条趋势线会让读者以为
+    「Recall 涨了忠实度就跟着涨」，而事实并非如此。
+
+    为什么按 `generated_at` 排序而不是文件名：调优轮次的命名由人决定
+    （round0 / round1 / final），文件名排序不可靠；时间戳是客观顺序。
+    """
+    ragas_dir = report_dir / "phase7"
+    if not ragas_dir.is_dir():
+        return []
+
+    runs: list[dict[str, Any]] = []
+    for path in ragas_dir.glob("*.json"):
+        report = _read_json(path)
+        pipeline = report.get("pipeline_config") or {}
+        judge = report.get("judge") or {}
+        refusal = report.get("refusal") or {}
+        latency = report.get("latency_ms") or {}
+        by_dimension: dict[str, Any] = {}
+        for dimension, bundle in (report.get("by_dimension") or {}).items():
+            if not isinstance(bundle, dict):
+                continue
+            by_dimension[dimension] = _percent_metrics(bundle.get("metrics") or {})
+        runs.append(
+            {
+                "key": str(report.get("tag", path.stem)),
+                "tag": str(report.get("tag", path.stem)),
+                "split": str(report.get("split", "")),
+                "change": str(report.get("change", "")),
+                "generated_at": str(report.get("generated_at", "")),
+                "questions": int(report.get("questions_total", 0)),
+                "answered": int(report.get("answered", 0)),
+                "refused": int(report.get("refused", 0)),
+                "errors": int(report.get("errors", 0)),
+                "metrics": _percent_metrics(report.get("metrics") or {}),
+                "by_dimension": by_dimension,
+                "refusal": {
+                    "rate": round(float(refusal.get("rate", 0)) * 100, 2),
+                    "out_of_scope_rate": round(
+                        float(refusal.get("out_of_scope_rate", 0)) * 100, 2
+                    ),
+                    "out_of_scope_questions": int(
+                        refusal.get("out_of_scope_questions", 0)
+                    ),
+                },
+                "latency_p95_ms": float(latency.get("p95", 0)),
+                "judge_model": str(judge.get("model", "")),
+                "config_fingerprint": str(report.get("config_fingerprint", "")),
+                "context_top_k": int(pipeline.get("context_top_k", 0) or 0),
+                "system_prompt_sha1": str(pipeline.get("system_prompt_sha1", "")),
+            }
+        )
+    runs.sort(key=lambda item: item["generated_at"])
+    return runs
+
+
+def _percent_metrics(metrics: Any) -> dict[str, Any]:
+    """把 0~1 的指标均值换算成 0~100。
+
+    换算只在能力层做一次：前端若各自 ×100，两处口径迟早会不一致。
+    """
+    result: dict[str, Any] = {}
+    if not isinstance(metrics, dict):
+        return result
+    for name in _RAGAS_METRIC_NAMES:
+        bundle = metrics.get(name)
+        if not isinstance(bundle, dict):
+            continue
+        result[name] = {
+            "mean": round(float(bundle.get("mean", 0)) * 100, 2),
+            "scored": int(bundle.get("scored", 0)),
+            "skipped": int(bundle.get("skipped", 0)),
+        }
+    return result
 
 
 def _read_json(path: Path) -> dict[str, Any]:

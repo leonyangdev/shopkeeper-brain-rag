@@ -338,6 +338,54 @@ class RoadmapItem(BaseModel):
     note: str
 
 
+class RagasMetricStats(BaseModel):
+    """RAGAS 单指标汇总。
+
+    `scored` 与 `skipped` 必须一起暴露：均值只对有效题取平均，
+    如果只看均值，会误以为所有题都参与了评分。
+    """
+
+    mean: float
+    scored: int
+    skipped: int
+
+
+class RagasRefusalStats(BaseModel):
+    """生成侧拒答统计。`out_of_scope` 单独给出，避免被整体均值稀释。"""
+
+    rate: float
+    out_of_scope_rate: float = 0.0
+    out_of_scope_questions: int = 0
+
+
+class RagasRun(BaseModel):
+    """一轮 RAGAS 评测。
+
+    这里不把逐题明细放进看板响应：80 题 × 上下文原文会让接口膨胀到几百 KB，
+    而看板只需要趋势与配置。明细保留在 `data/eval/reports/phase7/*.json`，
+    需要复盘时直接打开报告。
+    """
+
+    key: str
+    tag: str
+    split: str
+    change: str
+    generated_at: str
+    questions: int
+    answered: int
+    refused: int
+    errors: int
+    # 指标名 → 统计。均值已换算成 0~100，与检索指标口径一致。
+    metrics: dict[str, RagasMetricStats]
+    by_dimension: dict[str, dict[str, RagasMetricStats]]
+    refusal: RagasRefusalStats
+    latency_p95_ms: float
+    judge_model: str
+    config_fingerprint: str
+    context_top_k: int
+    system_prompt_sha1: str
+
+
 class MetricsData(BaseModel):
     """指标看板的完整数据。"""
 
@@ -347,6 +395,7 @@ class MetricsData(BaseModel):
     focus_key: str
     steps: list[MetricStep]
     generation: list[GenerationStats]
+    ragas: list[RagasRun] = Field(default_factory=list)
     roadmap: list[RoadmapItem]
 
 

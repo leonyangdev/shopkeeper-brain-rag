@@ -245,6 +245,39 @@ export interface RoadmapItem {
   note: string;
 }
 
+export interface RagasMetricStats {
+  /** 均值，已由后端换算成 0~100。 */
+  mean: number;
+  scored: number;
+  skipped: number;
+}
+
+/** 一轮 RAGAS 生成质量评测。 */
+export interface RagasRun {
+  key: string;
+  tag: string;
+  split: string;
+  /** 本轮相对上一轮改了什么，调优对比的核心字段。 */
+  change: string;
+  generated_at: string;
+  questions: number;
+  answered: number;
+  refused: number;
+  errors: number;
+  metrics: Record<string, RagasMetricStats>;
+  by_dimension: Record<string, Record<string, RagasMetricStats>>;
+  refusal: {
+    rate: number;
+    out_of_scope_rate: number;
+    out_of_scope_questions: number;
+  };
+  latency_p95_ms: number;
+  judge_model: string;
+  config_fingerprint: string;
+  context_top_k: number;
+  system_prompt_sha1: string;
+}
+
 export interface MetricsData {
   generated_at: string;
   eval_set: string;
@@ -252,6 +285,8 @@ export interface MetricsData {
   focus_key: string;
   steps: MetricStep[];
   generation: GenerationStats[];
+  /** 阶段 7 的 RAGAS 逐轮结果；没有跑过时为空数组。 */
+  ragas: RagasRun[];
   roadmap: RoadmapItem[];
 }
 

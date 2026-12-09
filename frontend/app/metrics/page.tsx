@@ -13,7 +13,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { describeError, getMetrics } from "@/lib/api";
-import type { GenerationStats, MetricStep, MetricsData } from "@/lib/types";
+import type {
+  GenerationStats,
+  MetricStep,
+  MetricsData,
+  RagasRun,
+} from "@/lib/types";
 import { type EChartsOption, useEChart } from "@/lib/use-echart";
 import { cn } from "@/lib/utils";
 
@@ -231,6 +236,8 @@ function MetricsReport({
             <GenerationPanel generation={data.generation} />
           </ChartCard>
         </div>
+
+        {data.ragas.length > 0 && <RagasPanel runs={data.ragas} />}
 
         <ConfigurationTable steps={data.steps} />
 
@@ -704,6 +711,169 @@ function GenerationPanel({ generation }: { generation: GenerationStats[] }) {
   );
 }
 
+const RAGAS_METRICS: Array<[string, string]> = [
+  ["faithfulness", "忠实度"],
+  ["answer_relevancy", "答案相关性"],
+  ["context_precision", "上下文精确率"],
+  ["context_recall", "上下文召回率"],
+];
+
+function RagasPanel({ runs }: { runs: RagasRun[] }) {
+  const latest = runs.at(-1);
+  if (!latest) return null;
+  return (
+    <Card className="rounded-2xl border-border shadow-none">
+      <CardContent className="p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium">RAGAS 生成质量</h2>
+          <Badge variant="outline" className="text-[10px]">
+            {latest.split} · {latest.questions} 题 · 裁判 {latest.judge_model}
+          </Badge>
+        </div>
+        <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+          计量「答得好不好」，与上面的 Recall 互补。拒答题不进入忠实度与相关性的分母——拒答文案恒为忠实，算进去会掩盖真正的幻觉；拒答率单独统计。
+        </p>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          {RAGAS_METRICS.map(([key, label]) => {
+            const metric = latest.metrics[key];
+            return (
+              <div key={key} className="rounded-xl border border-border p-3">
+                <p className="text-[11px] text-muted-foreground">{label}</p>
+                <p className="mt-1 text-xl font-semibold tabular-nums tracking-tight">
+                  {(metric?.mean ?? 0).toFixed(1)}
+                  <span className="ml-0.5 text-xs font-normal text-muted-foreground">%</span>
+                </p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
+                  {metric?.scored ?? 0} 题计分 · {metric?.skipped ?? 0} 题跳过
+                </p>
+              </div>
+            );
+          })}
+          <div className="rounded-xl border border-border p-3">
+            <p className="text-[11px] text-muted-foreground">out_of_scope 拒答率</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums tracking-tight">
+              {latest.refusal.out_of_scope_rate.toFixed(1)}
+              <span className="ml-0.5 text-xs font-normal text-muted-foreground">%</span>
+            </p>
+            <p className="mt-0.5 text-[10px] text-muted-foreground">
+              {latest.refusal.out_of_scope_questions} 题 · 整体拒答 {latest.refusal.rate.toFixed(1)}%
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <RagasTrend runs={runs} />
+        </div>
+
+        <div className="scrollbar-thin mt-2 -mx-1 overflow-x-auto px-1">
+          <table className="w-full min-w-[980px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-border text-[11px] text-muted-foreground">
+                <th className="py-2 pr-3 font-medium">轮次</th>
+                <th className="py-2 pr-3 font-medium">改动</th>
+                {RAGAS_METRICS.map(([key, label]) => (
+                  <th key={key} className="py-2 pr-3 font-medium">
+                    {label}
+                  </th>
+                ))}
+                <th className="py-2 pr-3 font-medium">out_of_scope 拒答</th>
+                <th className="py-2 pr-3 font-medium">作答 / 拒答</th>
+                <th className="py-2 pr-3 font-medium">P95 延迟</th>
+                <th className="py-2 font-medium">上下文条数</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((run) => (
+                <tr key={run.key} className="border-b border-border/60 last:border-0">
+                  <td className="py-2.5 pr-3">
+                    <span className="font-medium">{run.tag}</span>
+                    <span className="ml-1.5 text-[10px] text-muted-foreground">
+                      {run.split}
+                    </span>
+                  </td>
+                  <td className="max-w-[240px] py-2.5 pr-3 text-muted-foreground">
+                    {run.change || "基线"}
+                  </td>
+                  {RAGAS_METRICS.map(([key]) => {
+                    const metric = run.metrics[key];
+                    return (
+                      <td key={key} className="py-2.5 pr-3 tabular-nums">
+                        {(metric?.mean ?? 0).toFixed(1)}%
+                      </td>
+                    );
+                  })}
+                  <td className="py-2.5 pr-3 tabular-nums">
+                    {run.refusal.out_of_scope_rate.toFixed(1)}%
+                  </td>
+                  <td className="py-2.5 pr-3 tabular-nums text-muted-foreground">
+                    {run.answered} / {run.refused}
+                    {run.errors > 0 && (
+                      <span className="ml-1 text-rose-600">（失败 {run.errors}）</span>
+                    )}
+                  </td>
+                  <td className="py-2.5 pr-3 tabular-nums text-muted-foreground">
+                    {run.latency_p95_ms.toFixed(0)}ms
+                  </td>
+                  <td className="py-2.5 tabular-nums text-muted-foreground">
+                    {run.context_top_k}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          指标差异必须和配置一起看：Prompt 哈希 {latest.system_prompt_sha1} ·
+          指纹 {latest.config_fingerprint}。改 Prompt 或上下文条数都会改变分数，
+          只看数字无法归因。
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function RagasTrend({ runs }: { runs: RagasRun[] }) {
+  const option = useMemo<EChartsOption>(() => {
+    const colors: Record<string, string> = {
+      faithfulness: "#111827",
+      answer_relevancy: "#2563eb",
+      context_precision: "#f59e0b",
+      context_recall: "#10b981",
+    };
+    return {
+      grid: { left: 4, right: 12, top: 34, bottom: 4, containLabel: true },
+      tooltip: {
+        trigger: "axis",
+        valueFormatter: (value: number | string) => `${Number(value).toFixed(1)}%`,
+      },
+      legend: { top: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
+      xAxis: {
+        type: "category",
+        data: runs.map((run) => run.tag),
+        axisLabel: { fontSize: 10, interval: 0 },
+      },
+      yAxis: {
+        type: "value",
+        max: 100,
+        axisLabel: { formatter: "{value}%", fontSize: 10 },
+        splitLine: { lineStyle: { color: "#f1f1f1" } },
+      },
+      series: RAGAS_METRICS.map(([key, label]) => ({
+        name: label,
+        type: "line" as const,
+        symbol: "circle",
+        symbolSize: 6,
+        data: runs.map((run) => run.metrics[key]?.mean ?? 0),
+        lineStyle: { width: 2, color: colors[key] },
+        itemStyle: { color: colors[key] },
+      })),
+    };
+  }, [runs]);
+  const ref = useEChart(option);
+  return <div ref={ref} className="h-[260px] w-full" />;
+}
+
 function ConfigurationTable({ steps }: { steps: MetricStep[] }) {
   return (
     <Card className="rounded-2xl border-border shadow-none">
@@ -816,6 +986,11 @@ function RoadmapPanel({ data }: { data: MetricsData }) {
           未评测的阶段只登记计划，不预填任何指标 —— 没有跑过就没有数字。
         </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {data.roadmap.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              所有计划中的评测技术均已落地。下一阶段转入容器化与文档收尾，不再产生新指标。
+            </p>
+          )}
           {data.roadmap.map((item) => (
             <div key={item.key} className="rounded-xl border border-dashed border-border p-3">
               <div className="flex items-center justify-between">
