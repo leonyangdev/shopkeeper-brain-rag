@@ -259,6 +259,29 @@ MATCH (n:Entity) RETURN n.entity_type AS type, count(*) AS count ORDER BY count 
 
 设计取舍见[知识图谱架构](/architecture/knowledge-graph)，实测结果见[阶段 5](/phases/phase-5)。
 
+## 阶段 7 RAGAS 生成质量评测
+
+RAGAS 需要真实调用裁判模型，每道题约 4~8 次 LLM 调用。先用 2 道题确认
+链路与密钥可用，再按 dev / test 划分正式跑：
+
+```bash
+# 冒烟：2 道题，确认裁判模型与评分链路可用
+uv run python scripts/evaluate.py --split dev --limit 2 --tag smoke
+
+# dev 调优轮次：可反复跑，报告写到 data/eval/reports/phase7/
+uv run python scripts/evaluate.py --split dev --tag round0_baseline \
+  --change "基线：上下文 5 条、现有 Prompt"
+
+# test 验收：固定配置后只跑一次，结论以这一轮为准
+uv run python scripts/evaluate.py --split test --tag final_test
+
+# 只重绘多轮对比表，不重新调用模型
+uv run python scripts/evaluate.py --compare round0_baseline round1_context8
+```
+
+四项指标与调优记录见[阶段 7](/phases/phase-7)。指标看板 `/metrics` 会自动
+读取 `data/eval/reports/phase7/*.json`，不需要改前端。
+
 ## 下一步
 
 - 想理解设计取舍：[架构总览](/architecture/overview)

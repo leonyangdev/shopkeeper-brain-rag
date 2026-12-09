@@ -93,6 +93,12 @@ export default defineConfig({
           items: [
             { text: '自修正闭环与代价', link: '/phases/phase-6' }
           ]
+        },
+        {
+          text: '阶段 7 · RAGAS 评测',
+          items: [
+            { text: '生成质量与调优记录', link: '/phases/phase-7' }
+          ]
         }
       ],
       '/source/': [

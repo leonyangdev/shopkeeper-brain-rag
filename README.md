@@ -63,7 +63,13 @@
 
 阶段 6 实测：80 题 G → H 单一变量，机制全部达标（重试 ≤ 2 次、耗尽必拒答、逐节点可追踪、`thread_id` 多轮记忆生效、关闭开关行为与阶段 5 一致），但**指标未提升**：Recall@5 **69.85% → 67.65%（−2.20 pp）**，`multi_hop` 持平，`exact_code` +4.17 pp；代价为平均 LLM 调用 **0.70** 次、平均检索轮次 **1.70**、P95 **2943 → 14784 ms**、拒答率 **35%**。28 道重试题全部拒答且多轮 `top_score` 与候选数完全相同，说明瓶颈在质量判据校准与改写策略而非图结构。根因与下一步见[阶段 6 · Agentic RAG](docs/phases/phase-6.md)。后端 **323 项测试**通过。
 
-下一步：阶段 7 · RAGAS 生成质量评测。
+**阶段 7 · RAGAS 评测与调优 —— 已完成（含未达标项）。**
+
+阶段 7 交付：`evaluation/ragas_runner.py`（四指标评分、本地 BGE-M3 embedding 适配、裁判与结果汇总）、`scripts/evaluate.py`（一键跑题、评分、落盘与多轮对比）、`evaluation/report.py` 的 JSON / Markdown / 对比报告，以及 `/metrics` 看板的 RAGAS 逐轮区块。
+
+阶段 7 实测：dev 20 题做 3 轮调优（型号一致性规则、逐句依据规则、跨资料综合变体），忠实度 **0.8131 → 0.8546**，`out_of_scope` 拒答率 **66.67% → 100%**；第三轮变体跌到 0.7875 已回退。test 60 题最终验收：忠实度 **0.7389**、上下文召回率 **0.7725**，两项未达 PLAN 目标（≥0.85 / ≥0.80），原因与后续计划见[阶段 7 实现笔记](docs/phases/phase-7.md)。后端 **336 项测试**通过。
+
+下一步：阶段 8 · 容器化编排、文档完善与收尾。
 
 ## 快速开始
 
@@ -123,6 +129,7 @@ cd frontend && npm run typecheck && npm run build   # 前端类型与生产构�
 ## 文档
 
 - [文档站](docs/index.md) —— 快速启动、架构说明、源码阅读指引（`make docs-dev` 本地预览）
+- [阶段 7 · RAGAS 评测](docs/phases/phase-7.md) —— 四项指标口径、三轮调优记录与 test 验收结果
 - [阶段 6 · Agentic RAG](docs/phases/phase-6.md) —— 自修正闭环、质量判据设计与 G→H 实测结果（含负结果分析）
 - [阶段 5 · 知识图谱](docs/phases/phase-5.md) —— schema、抽取流程、三路召回与 A~G 验收数据
 - [知识图谱架构](docs/architecture/knowledge-graph.md) —— 封闭 schema、锚点、缓存与降级的设计取舍
@@ -158,7 +165,7 @@ src/shopkeeper_brain/
 frontend/            Next.js 16 前端（对话 / 文档管理 / 检索调试）
 ```
 
-阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；阶段 3 已实现 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/`、`query/`，索引阶段开始写入稀疏向量；阶段 4 已实现 `api/`（FastAPI、SSE 适配、文档管理）与 `frontend/`；阶段 5 已实现 `knowledge_graph/` 全链路（schema、LLM 抽取、实体链接、持久化包装）、`storage/neo4j_store.py` 与 `retrieval/graph.py`，索引阶段写图并回填 `entity_ids`，自修正留到阶段 6。
+阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；阶段 3 已实现 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/`、`query/`，索引阶段开始写入稀疏向量；阶段 4 已实现 `api/`（FastAPI、SSE 适配、文档管理）与 `frontend/`；阶段 5 已实现 `knowledge_graph/` 全链路（schema、LLM 抽取、实体链接、持久化包装）、`storage/neo4j_store.py` 与 `retrieval/graph.py`，索引阶段写图并回填 `entity_ids`，自修正留到阶段 6；阶段 6 新增 `orchestration/` 自修正状态图；阶段 7 新增 `evaluation/ragas_runner.py` 与 `scripts/evaluate.py`，补齐生成质量评测。
 
 ## 检索评测常用命令
 
