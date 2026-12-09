@@ -1,0 +1,771 @@
+{
+  "generated_at": "2026-12-09T03:06:05.742731+00:00",
+  "tag": "round2_grounding",
+  "split": "dev",
+  "change": "Prompt 增加逐句依据规则：只复述资料原文、结论也必须带编号（目标忠实度 ≥0.85）",
+  "eval_set": "data/eval/retrieval_set.jsonl",
+  "eval_set_version": "retrieval_set",
+  "questions_total": 20,
+  "answered": 14,
+  "refused": 6,
+  "errors": 0,
+  "metrics": {
+    "faithfulness": {
+      "mean": 0.8546,
+      "scored": 14,
+      "skipped": 6
+    },
+    "answer_relevancy": {
+      "mean": 0.8296,
+      "scored": 14,
+      "skipped": 6
+    },
+    "context_precision": {
+      "mean": 0.6505,
+      "scored": 20,
+      "skipped": 0
+    },
+    "context_recall": {
+      "mean": 0.875,
+      "scored": 20,
+      "skipped": 0
+    }
+  },
+  "by_dimension": {
+    "exact_code": {
+      "questions": 3,
+      "metrics": {
+        "faithfulness": {
+          "mean": 0.9286,
+          "scored": 2,
+          "skipped": 1
+        },
+        "answer_relevancy": {
+          "mean": 0.7759,
+          "scored": 2,
+          "skipped": 1
+        },
+        "context_precision": {
+          "mean": 0.5,
+          "scored": 3,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 0.8333,
+          "scored": 3,
+          "skipped": 0
+        }
+      }
+    },
+    "multi_hop": {
+      "questions": 4,
+      "metrics": {
+        "faithfulness": {
+          "mean": 0.9524,
+          "scored": 3,
+          "skipped": 1
+        },
+        "answer_relevancy": {
+          "mean": 0.7535,
+          "scored": 3,
+          "skipped": 1
+        },
+        "context_precision": {
+          "mean": 0.7014,
+          "scored": 4,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 0.9375,
+          "scored": 4,
+          "skipped": 0
+        }
+      }
+    },
+    "out_of_scope": {
+      "questions": 3,
+      "metrics": {
+        "faithfulness": {
+          "mean": 0.0,
+          "scored": 0,
+          "skipped": 3
+        },
+        "answer_relevancy": {
+          "mean": 0.0,
+          "scored": 0,
+          "skipped": 3
+        },
+        "context_precision": {
+          "mean": 0.6014,
+          "scored": 3,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 0.8333,
+          "scored": 3,
+          "skipped": 0
+        }
+      }
+    },
+    "single_hop": {
+      "questions": 8,
+      "metrics": {
+        "faithfulness": {
+          "mean": 0.7812,
+          "scored": 8,
+          "skipped": 0
+        },
+        "answer_relevancy": {
+          "mean": 0.8664,
+          "scored": 8,
+          "skipped": 0
+        },
+        "context_precision": {
+          "mean": 0.7375,
+          "scored": 8,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 1.0,
+          "scored": 8,
+          "skipped": 0
+        }
+      }
+    },
+    "table_figure": {
+      "questions": 2,
+      "metrics": {
+        "faithfulness": {
+          "mean": 1.0,
+          "scored": 1,
+          "skipped": 1
+        },
+        "answer_relevancy": {
+          "mean": 0.8703,
+          "scored": 1,
+          "skipped": 1
+        },
+        "context_precision": {
+          "mean": 0.5,
+          "scored": 2,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 0.375,
+          "scored": 2,
+          "skipped": 0
+        }
+      }
+    }
+  },
+  "refusal": {
+    "rate": 0.3,
+    "out_of_scope_questions": 3,
+    "out_of_scope_rate": 1.0
+  },
+  "latency_ms": {
+    "mean": 5444.6,
+    "p50": 5212.9,
+    "p95": 8047.9
+  },
+  "ablation_config": {
+    "enable_dense_recall": true,
+    "enable_dynamic_top_k": false,
+    "enable_evidence_completion": true,
+    "enable_fusion": true,
+    "enable_graph_recall": true,
+    "enable_graph_score_fusion": false,
+    "enable_hop_aware_reranking": true,
+    "enable_hypothetical_document": false,
+    "enable_iterative_retrieval": false,
+    "enable_query_rewrite": false,
+    "enable_rerank": true,
+    "enable_self_correction": false,
+    "enable_sparse_recall": true
+  },
+  "agentic_config": {
+    "max_retry": 2,
+    "context_quality_threshold": 0.6,
+    "context_quality_min_strength": 0.35,
+    "context_quality_min_coverage": 0.3,
+    "grounding_min_overlap": 0.3,
+    "history_turns": 3
+  },
+  "config_fingerprint": "410f2ce7",
+  "pipeline_config": {
+    "parser_strategy": "mineru",
+    "chunk_strategy": "best_practice",
+    "chunk_size": 300,
+    "chunk_overlap": 30,
+    "embedding_model": "BAAI/bge-m3",
+    "reranker_model": "BAAI/bge-reranker-v2-m3",
+    "dense_top_k": 30,
+    "sparse_top_k": 30,
+    "fusion_top_k": 50,
+    "rrf_k": 60,
+    "rerank_candidate_top_k": 50,
+    "rerank_output_top_k": 20,
+    "context_top_k": 5,
+    "generation_context_top_k": 25,
+    "llm_model": "mimo-v2.6-flash",
+    "llm_temperature": 0.1,
+    "llm_max_tokens": 1024,
+    "system_prompt_sha1": "f9e618acdfd2"
+  },
+  "judge": {
+    "model": "mimo-v2.6-flash",
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "seed": 2026,
+    "concurrency": 4,
+    "ragas_version": "0.4.4",
+    "metrics": [
+      "faithfulness",
+      "answer_relevancy",
+      "context_precision",
+      "context_recall"
+    ]
+  },
+  "samples": [
+    {
+      "id": "q001",
+      "dimension": "single_hop",
+      "question": "在 CB304n 的管理页面，怎么把现在的配置另存成文件？",
+      "answer": "**结论：** 在管理页面的「管理→设备管理→更新备份配置」页面，单击<备份配置>按钮，即可备份（另存）设备的配置文件 [4]。\n\n**步骤：**\n1. 打开页面向导：管理→设备管理→更新备份配置 [4]。\n2. 单击<备份配置>按钮，将备份设备的配置文件 [4]。",
+      "reference_answer": "在“管理 → 设备管理 → 更新备份配置”里点“备份配置”。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0038",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0040",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0106",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0091",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0060"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 6010.8,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.7711092408432775,
+        "context_precision": 0.249999999975,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q002",
+      "dimension": "single_hop",
+      "question": "LA2608 能和什么厂商的无线控制器互通？",
+      "answer": "LA2608 目前只支持与 H3C 公司的无线控制器互通 [1]。",
+      "reference_answer": "手册说明，LA2608 只支持与 H3C 的无线控制器互通。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0003",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0008",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0004",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0013"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 3554.6,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9688311227814698,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q011",
+      "dimension": "single_hop",
+      "question": "UT33+ 系列手动点亮 LCD 背光后，多久会自动熄灭？",
+      "answer": "结论：UT33+ 系列手动点亮 LCD 背光后，30 秒会自动熄灭 [1]。\n\n必要步骤：\n1. 确认背光功能为手动点亮 [1]。\n2. 点亮后等待 30 秒，背光自动熄灭 [1]。",
+      "reference_answer": "30 秒后自动熄灭。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0010",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0013",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0017",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0073",
+        "d7a6ff08-daba-5536-988b-3bab3ae718e7_c0032"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4400.9,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 1.0000000000000002,
+        "context_precision": 0.9166666666361111,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q015",
+      "dimension": "single_hop",
+      "question": "UT71 系列完成一批测量记录后，关机前按哪个键才能确认保存这次记录？",
+      "answer": "结论：关机前应按 **EXIT 键** 退出并确认存储本次记录；若不按此键直接关机，将丢失本次操作的存储数据 [5]。\n\n必要步骤：\n1. 完成测量记录操作后，按 **EXIT 键** 退出并确认存储记录 [5]。\n2. 确认后再关机，否则本次操作的存储数据会丢失 [5]。",
+      "reference_answer": "先按 EXIT 退出并确认保存。直接关机会丢失本次操作的存储数据。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0065",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0062",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0061",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0060",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0063"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4962.4,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.755906950126325,
+        "context_precision": 0.19999999998,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q020",
+      "dimension": "single_hop",
+      "question": "G540 上想直接从触摸板打开通知中心和日历，用几根手指做什么动作？",
+      "answer": "结论：用四指点击触摸板，即可快速打开通知中心和日历 [4]。\n\n步骤：\n1. 在 G540 的触摸板上使用四指点击 [4]。\n2. 即可快速打开通知中心和日历 [4]。",
+      "reference_answer": "用四根手指同时点击触摸板。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0013",
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0018",
+        "bf831918-f17f-55ca-bf5f-02dc5f11aef5_c0015",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0016",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0015"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 3850.0,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.0,
+        "answer_relevancy": 0.8072383900795135,
+        "context_precision": 0.999999999975,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q023",
+      "dimension": "single_hop",
+      "question": "S520 Gen2 刚拆箱，第一次启动时需要先做什么？",
+      "answer": "结论：S520 Gen2 首次启动时，必须先连接电源适配器，连接后计算机会自动开机，等待屏幕亮起后进入开机设置界面 [1]。\n\n必要步骤：\n1. 连接电源适配器 [1]。\n2. 连接后计算机会自动开机 [1]。\n3. 等待屏幕亮起，进入开机设置界面 [1]。",
+      "reference_answer": "先接上电源适配器，电脑会自动开机。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0014",
+        "c860668b-6bb3-56f4-ae8b-b11ced0c0280_c0013",
+        "143d652f-48da-50b4-b29e-4003fcf57eba_c0011",
+        "1b63eff6-1c93-5bdd-be04-f620d08809c1_c0013",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0023"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5360.8,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9285998548067321,
+        "context_precision": 0.99999999998,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q026",
+      "dimension": "single_hop",
+      "question": "L420 还在开着机充电，改成什么状态可以让它充得更快？",
+      "answer": "结论：将 L420 改为关机或睡眠状态充电，充电速度更快 [4]。\n\n步骤：\n1. 保持电源适配器和充电线缆已连接 [4]。\n2. 将计算机置于关机或睡眠状态，此时充电速度更快 [4]。",
+      "reference_answer": "关机或进入睡眠时充电更快。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "0f9103ad-a6fe-50cc-9622-ae91ddcb5340_c0002",
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0021",
+        "0f9103ad-a6fe-50cc-9622-ae91ddcb5340_c0001",
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0016",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0019"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5064.9,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.25,
+        "answer_relevancy": 0.8613902006404658,
+        "context_precision": 0.5333333333155555,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q030",
+      "dimension": "single_hop",
+      "question": "B530 想接一台老式串行打印机，主机上用哪个接口？",
+      "answer": "结论：使用主机背板上的 COM 接口（串口）连接老式串行打印机 [1][2]。\n\n步骤：\n1. 在 B530 背板上找到标注为 COM 的接口 [1]。\n2. 该接口用于连接调制解调器、串行打印机、仿真器或有串口的设备 [2]。",
+      "reference_answer": "使用主机上的串口。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "9f04ad40-b427-557c-a671-592024f8509d_c0000",
+        "9f04ad40-b427-557c-a671-592024f8509d_c0003",
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0005",
+        "0e558b28-796d-5940-9034-757ed5524046_c0005",
+        "acd9210f-a3f3-525f-97ea-d8d52fae89ce_c0005"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5880.7,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8383275832136251,
+        "context_precision": 0.99999999998,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q033",
+      "dimension": "multi_hop",
+      "question": "接手一台配置不明的 CB304n，我已经登入管理页。打算恢复出厂后用静态地址的电脑重新接入，先点哪个菜单，电脑地址该放到哪个子网？",
+      "answer": "**结论：** 先进入「管理 → 设备管理 → 恢复出厂设置」菜单，点击〈恢复出厂设置〉按钮 [1]；电脑的静态地址应与 CB304n 放在同一子网，即 192.168.1.1 所在子网（子网掩码 255.255.255.0）[2][3]。\n\n**步骤：**\n1. 在管理页依次点选：管理 → 设备管理 → 恢复出厂设置，单击〈恢复出厂设置〉按钮，将配置恢复到出厂值 [1]。\n2. 恢复出厂后，将电脑静态 IP 设为与 CB304n 缺省 IP 地址 192.168.1.1 同一子网，子网掩码为 255.255.255.0 [2][3]。",
+      "reference_answer": "在“管理 → 设备管理 → 恢复出厂设置”恢复路由器出厂配置。恢复后网桥默认是 192.168.1.1、掩码 255.255.255.0，电脑选 192.168.1.0/24 内未占用的主机地址，并避开网桥的 .1。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0090",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0028",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0022",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0021",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0027"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 7379.2,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.7989879653946718,
+        "context_precision": 0.5833333333041666,
+        "context_recall": 0.75
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q034",
+      "dimension": "multi_hop",
+      "question": "LA2608 装好 SIM 后，现场还有一台其他品牌的无线控制器。要按手册完成这条接入并验收，应该接哪类控制器，在哪里看什么状态？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "经 3G/4G 接入 H3C 无线控制器。在该控制器上查看 display wlan ap 的结果，LA2608 的 State 显示 R/M 表示已建连。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0013",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0003",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0008",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0004"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 6941.9,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.99999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q043",
+      "dimension": "multi_hop",
+      "question": "HAK 180 反复不进纸，已经确认是分离辊太脏。按手册下一步怎么清到这个辊？",
+      "answer": "结论：清洁分离辊的步骤如下 [2][4]：\n\n1. 关闭设备并拔下电源线 [2]。\n2. 取出进纸托板 [2]。\n3. 打开设备背面的分离辊舱盖 1，使用柔软的湿抹布清洁分离辊 2 [4]。\n4. 关闭分离辊舱盖 [4]。\n5. 重新安装进纸托板 [4]。",
+      "reference_answer": "执行分离辊清洁。关机并拔下电源线，取出进纸托板，打开机背的分离辊舱盖，用柔软的湿抹布清洁分离辊，再关好舱盖并装回托板。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0144",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0110",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0121",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0111",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0122"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 7970.2,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.7136661665392542,
+        "context_precision": 0.6388888888675925,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q045",
+      "dimension": "multi_hop",
+      "question": "要从 UT71 系列选一台单机能保存 500 条读数的表，将已存的整批结果导入电脑。选哪款，应该在哪种状态下导出？",
+      "answer": "**结论：** 选 UT71D，应在回读（RECALL）存储数据的状态下导出 [1][2][3]。\n\n**依据与步骤：**\n1. UT71 系列中数据存储为 9999 条的型号是 UT71D，其余型号（UT71B、UT71C、UT71E）存储为 100 条 [1][2]。\n2. 导出步骤：按 RECALL 键回读存储数据，提示符显示“RCL”，此时按 ▶ 键自动打开 SEND 功能，将所有存储数据通过 USB 发送到电脑接口软件 [3]。",
+      "reference_answer": "选 UT71D，可存 9999 条。确认记录后，通过 USB 接口连接线连接电脑，按 RECALL 进入回读状态，再触发 SEND，把全部存储数据传给电脑端软件。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0004",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0005",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0063",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0002",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0102"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 9524.3,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.8571428571428571,
+        "answer_relevancy": 0.7478321595911707,
+        "context_precision": 0.5833333333041666,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q053",
+      "dimension": "exact_code",
+      "question": "W525 保持出厂快捷键设置时，关机后怎么用键盘一键开机？",
+      "answer": "**结论：** 保持出厂默认设置时，关机状态下同时按 **Alt+P** 即可一键开机 [2]。\n\n**必要步骤：**\n1. 将键盘连接到计算机背面带键盘图标的 USB-A 接口 [2]。\n2. 在关机状态下，同时按 Alt+P，即可一键开机 [2]。\n\n**补充说明：** 该功能默认开启，默认快捷键为 Alt+P；如需修改，可开机或重启时长按/连续点按 F2 进入 BIOS，在“高级设置”下的“一键开机配置”中开启、关闭或修改快捷键 [2]。",
+      "reference_answer": "键盘接在机箱背面带键盘图标的 USB-A 口，关机状态下按 Alt+P。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0021",
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0020",
+        "1d833598-4a89-5f84-a124-fee2f9731b1f_c0008",
+        "bff0d2fb-b548-5a5e-b8c2-a3690979880b_c0004",
+        "0f9103ad-a6fe-50cc-9622-ae91ddcb5340_c0004"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 6859.3,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.6924011740888806,
+        "context_precision": 0.49999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q054",
+      "dimension": "exact_code",
+      "question": "B730 指南在 B730 系列外观那一节把 USB-C 口标成哪一代？它是做什么用的？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "标为 USB-C（USB 2.0）接口，用于连接手机、U 盘等外接设备传输数据。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "9f04ad40-b427-557c-a671-592024f8509d_c0005",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0003",
+        "0f9103ad-a6fe-50cc-9622-ae91ddcb5340_c0001",
+        "c860668b-6bb3-56f4-ae8b-b11ced0c0280_c0003",
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0003"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3096.8,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.249999999975,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q056",
+      "dimension": "exact_code",
+      "question": "UT105+ 和 UT107+ 共用一本汽车万用表手册，测汽车脉冲宽度的 mS 档究竟是哪一款才有？",
+      "answer": "结论：mS 汽车脉冲宽度档仅 UT107+ 具备，UT105+ 没有该档位 [1][4]。\n\n依据与步骤：\n1. 手册第 11 页「汽车脉冲宽度测量(mS-PLUSE)」标题明确标注「仅UT107+」，操作步骤为将功能开关置于“mS”测量档 [1]。\n2. 手册第 17 页「脉冲宽度（mS PULSE）」同样标注「仅UT107+」，量程 999.9mS、分辨力 0.1mS、准确度 ±(1.5%+10)、过载保护 1000V AC/DC [4]。\n3. 作为对比，发动机转速 RPM 档两款均有，但档位设置不同（UT105+ 为“RPM 2STR”/“RPM 4STR”，UT107+ 为“RPM”），说明两款功能并非完全相同 [3]。",
+      "reference_answer": "只有 UT107+。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0047",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0001",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0043",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0097",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0122"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 7241.9,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.8571428571428571,
+        "answer_relevancy": 0.8593618572557672,
+        "context_precision": 0.7499999999625,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q062",
+      "dimension": "table_figure",
+      "question": "UT196 的电阻规格表中，6.000 MΩ 档和 60.00 MΩ 档的准确度分别是多少？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "6.000 MΩ 档为 ±（1.2%读数＋3 字），60.00 MΩ 档为 ±（2.5%读数＋5 字）。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0082",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0044",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0041",
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0085",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0045"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3578.6,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.0,
+        "context_recall": 0.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q068",
+      "dimension": "table_figure",
+      "question": "LA2608 的图 1 里，WIFI 示意的客户端有几台？图上这些终端接到哪个设备，运营商控制器在什么位置？",
+      "answer": "**结论：**\n- 图 1 中 WIFI 示意的客户端有 3 台，即 Host A、Host B、Host C [1]。\n- 这 3 台终端通过 WiFi 接到 LA2608 设备 [1]。\n- 运营商无线控制器位于 LA2608 通过 3G/4G 网络连接的远端（互联网侧），即 LA2608 安装 SIM 卡后经 3G/4G 网络连接到运营商无线控制器 [2]。\n\n**必要步骤：**\n1. 确认图 1 中的客户端数量与名称：三个主机 Host A、Host B、Host C 通过 WiFi 连接到 LA2608 [1]。\n2. 确认终端接入设备：这些主机经 WiFi 接入 LA2608，LA2608 再通过 3G/4G 连接互联网 [1]。\n3. 确认运营商控制器位置：LA2608 安装 SIM 卡后，通过 3G/4G 网络连接到运营商无线控制器 [2]。",
+      "reference_answer": "有三台，分别是 Host A、Host B、Host C，均通过 WIFI 接到 LA2608。AC 位于图的最右端，隔着 3G/4G 网络和 Internet 与 LA2608 相连。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0004",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0003",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0008",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0013"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 7277.5,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8702599787735786,
+        "context_precision": 0.9999999999,
+        "context_recall": 0.75
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q070",
+      "dimension": "out_of_scope",
+      "question": "我拿的是 UT120D，开机时要按住哪个键才能取消自动关机？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有资料无法确认 UT120D 的操作。请核对型号或提供 UT120D 的说明书。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0029",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0014",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0018",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0010",
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0063"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3462.0,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.0,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q076",
+      "dimension": "out_of_scope",
+      "question": "L540x 的内置电池设计容量是多少 Wh？我在做备件登记。",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有 L540x 指南没有给出内置电池的 Wh 设计容量，无法填写这个数值。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0135",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0005",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0073",
+        "e895e6de-bd02-5bb6-a805-6967c5098a75_c0058",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0069"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3426.8,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.8041666666465626,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q080",
+      "dimension": "out_of_scope",
+      "question": "UT58E 寄到优利德做付费校准，校准服务需要几个工作日？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有 UT58E 手册未给出厂商付费校准的办理周期，无法确认工作日数。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0002",
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0056",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0077",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0061",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0076"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3047.8,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    }
+  ]
+}

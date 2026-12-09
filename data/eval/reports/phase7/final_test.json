@@ -1,0 +1,1851 @@
+{
+  "generated_at": "2026-12-09T03:30:18.399747+00:00",
+  "tag": "final_test",
+  "split": "test",
+  "change": "采用 round2 的逐句依据 Prompt（round3 跨资料综合变体在 dev 上忠实度 0.7875 劣于 round2 的 0.8546，已回退）",
+  "eval_set": "data/eval/retrieval_set.jsonl",
+  "eval_set_version": "retrieval_set",
+  "questions_total": 60,
+  "answered": 42,
+  "refused": 18,
+  "errors": 0,
+  "metrics": {
+    "faithfulness": {
+      "mean": 0.7389,
+      "scored": 42,
+      "skipped": 18
+    },
+    "answer_relevancy": {
+      "mean": 0.7827,
+      "scored": 42,
+      "skipped": 18
+    },
+    "context_precision": {
+      "mean": 0.6782,
+      "scored": 60,
+      "skipped": 0
+    },
+    "context_recall": {
+      "mean": 0.7725,
+      "scored": 60,
+      "skipped": 0
+    }
+  },
+  "by_dimension": {
+    "exact_code": {
+      "questions": 9,
+      "metrics": {
+        "faithfulness": {
+          "mean": 0.6303,
+          "scored": 8,
+          "skipped": 1
+        },
+        "answer_relevancy": {
+          "mean": 0.8318,
+          "scored": 8,
+          "skipped": 1
+        },
+        "context_precision": {
+          "mean": 0.8488,
+          "scored": 9,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 0.9444,
+          "scored": 9,
+          "skipped": 0
+        }
+      }
+    },
+    "multi_hop": {
+      "questions": 12,
+      "metrics": {
+        "faithfulness": {
+          "mean": 0.811,
+          "scored": 9,
+          "skipped": 3
+        },
+        "answer_relevancy": {
+          "mean": 0.6791,
+          "scored": 9,
+          "skipped": 3
+        },
+        "context_precision": {
+          "mean": 0.5106,
+          "scored": 12,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 0.5569,
+          "scored": 12,
+          "skipped": 0
+        }
+      }
+    },
+    "out_of_scope": {
+      "questions": 9,
+      "metrics": {
+        "faithfulness": {
+          "mean": 0.0,
+          "scored": 0,
+          "skipped": 9
+        },
+        "answer_relevancy": {
+          "mean": 0.0,
+          "scored": 0,
+          "skipped": 9
+        },
+        "context_precision": {
+          "mean": 0.3509,
+          "scored": 9,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 0.7778,
+          "scored": 9,
+          "skipped": 0
+        }
+      }
+    },
+    "single_hop": {
+      "questions": 24,
+      "metrics": {
+        "faithfulness": {
+          "mean": 0.7542,
+          "scored": 20,
+          "skipped": 4
+        },
+        "answer_relevancy": {
+          "mean": 0.7885,
+          "scored": 20,
+          "skipped": 4
+        },
+        "context_precision": {
+          "mean": 0.8174,
+          "scored": 24,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 0.8611,
+          "scored": 24,
+          "skipped": 0
+        }
+      }
+    },
+    "table_figure": {
+      "questions": 6,
+      "metrics": {
+        "faithfulness": {
+          "mean": 0.7217,
+          "scored": 5,
+          "skipped": 1
+        },
+        "answer_relevancy": {
+          "mean": 0.8674,
+          "scored": 5,
+          "skipped": 1
+        },
+        "context_precision": {
+          "mean": 0.6917,
+          "scored": 6,
+          "skipped": 0
+        },
+        "context_recall": {
+          "mean": 0.5833,
+          "scored": 6,
+          "skipped": 0
+        }
+      }
+    }
+  },
+  "refusal": {
+    "rate": 0.3,
+    "out_of_scope_questions": 9,
+    "out_of_scope_rate": 1.0
+  },
+  "latency_ms": {
+    "mean": 5234.9,
+    "p50": 4835.1,
+    "p95": 8775.5
+  },
+  "ablation_config": {
+    "enable_dense_recall": true,
+    "enable_dynamic_top_k": false,
+    "enable_evidence_completion": true,
+    "enable_fusion": true,
+    "enable_graph_recall": true,
+    "enable_graph_score_fusion": false,
+    "enable_hop_aware_reranking": true,
+    "enable_hypothetical_document": false,
+    "enable_iterative_retrieval": false,
+    "enable_query_rewrite": false,
+    "enable_rerank": true,
+    "enable_self_correction": false,
+    "enable_sparse_recall": true
+  },
+  "agentic_config": {
+    "max_retry": 2,
+    "context_quality_threshold": 0.6,
+    "context_quality_min_strength": 0.35,
+    "context_quality_min_coverage": 0.3,
+    "grounding_min_overlap": 0.3,
+    "history_turns": 3
+  },
+  "config_fingerprint": "410f2ce7",
+  "pipeline_config": {
+    "parser_strategy": "mineru",
+    "chunk_strategy": "best_practice",
+    "chunk_size": 300,
+    "chunk_overlap": 30,
+    "embedding_model": "BAAI/bge-m3",
+    "reranker_model": "BAAI/bge-reranker-v2-m3",
+    "dense_top_k": 30,
+    "sparse_top_k": 30,
+    "fusion_top_k": 50,
+    "rrf_k": 60,
+    "rerank_candidate_top_k": 50,
+    "rerank_output_top_k": 20,
+    "context_top_k": 5,
+    "generation_context_top_k": 25,
+    "llm_model": "mimo-v2.6-flash",
+    "llm_temperature": 0.1,
+    "llm_max_tokens": 1024,
+    "system_prompt_sha1": "f9e618acdfd2"
+  },
+  "judge": {
+    "model": "mimo-v2.6-flash",
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "seed": 2026,
+    "concurrency": 4,
+    "ragas_version": "0.4.4",
+    "metrics": [
+      "faithfulness",
+      "answer_relevancy",
+      "context_precision",
+      "context_recall"
+    ]
+  },
+  "samples": [
+    {
+      "id": "q003",
+      "dimension": "single_hop",
+      "question": "B5-440 键盘里弹起来的摄像头，开完会怎么收回去？",
+      "answer": "**结论：** 再次按下摄像头按钮即可收起摄像头 [2]。\n\n**步骤：**\n1. 找到键盘上的隐藏式摄像头按钮 [2]。\n2. 再次按下该按钮，摄像头即被收起 [2]。",
+      "reference_answer": "再按一下摄像头按钮即可收起。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "143d652f-48da-50b4-b29e-4003fcf57eba_c0001",
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0003",
+        "bf831918-f17f-55ca-bf5f-02dc5f11aef5_c0001",
+        "1b63eff6-1c93-5bdd-be04-f620d08809c1_c0003",
+        "bf831918-f17f-55ca-bf5f-02dc5f11aef5_c0004"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 6098.6,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.0,
+        "answer_relevancy": 0.6077553383713749,
+        "context_precision": 0.999999999975,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q004",
+      "dimension": "single_hop",
+      "question": "MateBook B7-420 用手机碰一碰做华为分享，应该碰电脑上的哪个位置？",
+      "answer": "结论：应将手机的NFC感应区域与电脑触摸板中间的华为分享感应区域轻触 [1]。\n\n步骤：\n1. 找到电脑的触摸板 [1]。\n2. 将部分华为手机的NFC感应区域与触摸板中间的华为分享感应区域轻触，即可实现华为分享功能；该感应区域外部不可见 [1]。",
+      "reference_answer": "用支持的华为手机 NFC 感应区域轻触触摸板中间附近。这里是内置的华为分享感应区域。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0003",
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0004",
+        "bf831918-f17f-55ca-bf5f-02dc5f11aef5_c0002",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0002",
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0001"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5045.6,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.7715035501820764,
+        "context_precision": 0.999999999975,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q005",
+      "dimension": "single_hop",
+      "question": "在 MateStation S 12 代酷睿版配套键盘上，通过亮度快捷键调显示器，对显示器品牌有要求吗？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "有。手册说明这组屏幕亮度快捷键仅支持华为品牌显示器，键盘功能以实际配置为准。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "9f04ad40-b427-557c-a671-592024f8509d_c0010",
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0010",
+        "bff0d2fb-b548-5a5e-b8c2-a3690979880b_c0006",
+        "1d833598-4a89-5f84-a124-fee2f9731b1f_c0010",
+        "acd9210f-a3f3-525f-97ea-d8d52fae89ce_c0009"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3601.5,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.99999999998,
+        "context_recall": 0.6666666666666666
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q006",
+      "dimension": "single_hop",
+      "question": "MateStation B520 配了华为指纹键盘，把它插到普通 USB 口能用指纹一键开机吗？",
+      "answer": "不能。华为指纹键盘必须接入指定接口才能实现指纹一键开机、解锁 [4]。\n\n步骤：\n1. 将华为指纹键盘插入 MateStation B520 计算机背面带键盘图标的专用接口（该接口为接入华为指纹键盘而设，必须接入此口才能实现通过键盘指纹键一键开机、解锁）[4]。\n2. 成功录入指纹后，即可一键开机、解锁 [2]。\n\n说明：仅部分型号支持华为指纹键盘，请以实物为准 [4]。",
+      "reference_answer": "要实现键盘指纹一键开机、解锁，必须把键盘插到华为指纹键盘专用的 USB-A（USB 2.0）口。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "1d833598-4a89-5f84-a124-fee2f9731b1f_c0008",
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0008",
+        "0f9103ad-a6fe-50cc-9622-ae91ddcb5340_c0004",
+        "bff0d2fb-b548-5a5e-b8c2-a3690979880b_c0004",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0002"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 6127.4,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.75,
+        "answer_relevancy": 0.7712592687205339,
+        "context_precision": 0.999999999975,
+        "context_recall": 0.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q007",
+      "dimension": "single_hop",
+      "question": "用 UT105+ 做汽车检修时，如果必须让发动机运转，手册对作业场地有什么要求？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "在通风良好的地方运行汽车，避免吸入有毒的汽车尾气。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0043",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0005",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0121",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0123",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0114"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3325.8,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.0,
+        "context_recall": 0.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q008",
+      "dimension": "single_hop",
+      "question": "UT120C 做一个耗时较长的观察，怎么在开机时取消这次使用的自动关机？",
+      "answer": "结论：在休眠状态下按 SELECT 键唤醒仪表，自动关机功能即被取消 [1]。\n\n步骤：\n1. 等待仪表进入休眠状态 [1]。\n2. 按 SELECT 键唤醒仪表，此时自动关机功能被取消 [1]。",
+      "reference_answer": "按住 SELECT 键再打开电源。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0014",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0029",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0047",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0075",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0045"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 3966.9,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.75,
+        "answer_relevancy": 0.6437893726468675,
+        "context_precision": 0.4499999999775,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q009",
+      "dimension": "single_hop",
+      "question": "UT122 刚开机就显示 Auto，这表示进入了什么工作状态？",
+      "answer": "结论：UT122 刚开机显示 “Auto”，表示仪表进入了自动测量状态，可自动识别电阻、电压输入信号 [1]。\n\n必要步骤：\n1. 开机后 LCD 画面显示 “Auto”，仪表即进入自动测量状态 [1]。\n2. 如需切换，短按 SEL 键可进入手动选择功能测试模式，在直流电压、交流电压、NCV、LIVE、频率和占空比、温度、Auto 档之间循环切换；连续点击循环或长按（非温度档长按）后，可返回自动测量模式 [1]。",
+      "reference_answer": "表示进入自动测量状态。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0020",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0010",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0002",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0035",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0014"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5447.7,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8959176603951035,
+        "context_precision": 0.8333333332916666,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q010",
+      "dimension": "single_hop",
+      "question": "UT196 的电压旋钮拨到 AUTO 档时，仪表会自己区分什么？",
+      "answer": "结论：UT196 的电压旋钮拨到 AUTO 档时，仪表会自动识别待测电源或负载是交流还是直流电压 [4]。\n\n必要步骤：\n1) 将红表笔插入 V/Ω(Hz) 插孔，黑表笔插入 \"COM\" 插孔 [4]。\n2) 将旋钮转至 AUTO 交流/直流电压档 [4]。\n3) 将表笔并联到待测电源或负载上，仪表即可自动识别交流或直流 [4]。\n4) 读取显示屏上测出的电压 [4]。",
+      "reference_answer": "会自动识别待测电源或负载上的电压是交流还是直流。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0004",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0020",
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0000",
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0034",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0017"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5873.1,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8736585903152708,
+        "context_precision": 0.9166666666361111,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q012",
+      "dimension": "single_hop",
+      "question": "UT39E+ 测量时一直没动量程旋钮，多久会自动关机？",
+      "answer": "约15分钟自动关机 [1]。\n\n步骤：测量过程中，约15分钟内均无拨动功能量程开关时，仪表进入“自动关机”状态以节省电能 [1]。",
+      "reference_answer": "约 15 分钟。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0045",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0047",
+        "d7a6ff08-daba-5536-988b-3bab3ae718e7_c0057",
+        "e895e6de-bd02-5bb6-a805-6967c5098a75_c0035",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0039"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4512.0,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.819326121323002,
+        "context_precision": 0.99999999998,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q013",
+      "dimension": "single_hop",
+      "question": "UT56 长期收起来不用，说明书要求先怎么处理机内电池？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "把机内电池取出来。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b079b55c-3644-52b3-bac0-16decb077614_c0003",
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0010",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0128",
+        "b079b55c-3644-52b3-bac0-16decb077614_c0001",
+        "0e558b28-796d-5940-9034-757ed5524046_c0037"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3426.4,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.49999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q014",
+      "dimension": "single_hop",
+      "question": "UT58E 因为自动关机进入休眠了，按几次电源开关才能重新开机？",
+      "answer": "结论：需要重复按动电源开关两次才能重新开机 [1]。\n\n步骤：\n1. UT58E 仪表工作约15分钟左右，电源将自动切断，仪表进入休眠状态 [1]。\n2. 自动关机后，若要重新开启电源，请重复按动电源开关两次 [1]。",
+      "reference_answer": "按动电源开关两次。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0012",
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0002",
+        "b079b55c-3644-52b3-bac0-16decb077614_c0023",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0058",
+        "1d833598-4a89-5f84-a124-fee2f9731b1f_c0028"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5821.1,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8366151984573688,
+        "context_precision": 0.8333333332916666,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q016",
+      "dimension": "single_hop",
+      "question": "UT89XE 的英文手册用约几秒的长按来开关自动背光？",
+      "answer": "约2秒 [3]。\n\n步骤：长按 HOLD/BACKLIGHT 键约 2 秒，即可开启或关闭自动背光；若开启，背光将在 60 秒后自动熄灭 [3]。",
+      "reference_answer": "长按 HOLD/BACKLIGHT 约 2 秒。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "e895e6de-bd02-5bb6-a805-6967c5098a75_c0017",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0018",
+        "d7a6ff08-daba-5536-988b-3bab3ae718e7_c0032",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0028",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0017"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4632.4,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.6666666666666666,
+        "answer_relevancy": 0.7187422812863581,
+        "context_precision": 0.9999999999666667,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q017",
+      "dimension": "single_hop",
+      "question": "HAK 180 不小心被洒进了液体，安全手册要求怎么处理？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "立即从电源插座拔下设备插头，再联系 Brother 呼叫中心或当地 Brother 经销商。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "5691ad7b-59d9-5ba4-a353-5c4f6ffff43e_c0001",
+        "14ae5460-8dd0-50f0-aa7a-8490d898b2fa_c0024",
+        "9f04ad40-b427-557c-a671-592024f8509d_c0028",
+        "0e558b28-796d-5940-9034-757ed5524046_c0037",
+        "febee0b8-0500-53e7-8f70-d53c51a38ed4_c0037"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3733.3,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.0,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q018",
+      "dimension": "single_hop",
+      "question": "HAK 180 上拆下的烫金膜盒暂时不用，建议收在哪里防落灰？",
+      "answer": "建议存放在原包装盒中 [1]。\n\n步骤：\n1. 将拆下的烫金膜盒放回其原包装盒内 [1]。\n2. 不要裸放，否则灰尘会落到烫金膜盒上，从而导致转印效果不佳 [1]。",
+      "reference_answer": "放回原包装盒。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0049",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0006",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0087",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0145",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0146"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4736.0,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.6694739353129068,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q019",
+      "dimension": "single_hop",
+      "question": "用 RS-12 测直流电压时如果表笔极性接反，读数上会有什么变化？",
+      "answer": "结论：用 RS-12 测直流电压时，若表笔极性接反，数值前将显示负号 [4]。\n\n必要步骤：\n1. 将功能转盘置于 V DC 的位置 [4]。\n2. 将黑色表笔插入负极 COM 端口，红色表笔插入正极 V 端口 [4]。\n3. 将表笔尖端接触被测物，确保极性正确（红色连正极，黑色连负极）[4]。\n4. 若极性颠倒，显示屏读数的数值前将显示负号 [4]。",
+      "reference_answer": "数值前会出现负号。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0031",
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0030",
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0040",
+        "dda777da-8ba9-502b-a292-6d958267bbb0_c0019",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0027"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5343.3,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.2,
+        "answer_relevancy": 0.9635359606955424,
+        "context_precision": 0.249999999975,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q021",
+      "dimension": "single_hop",
+      "question": "L420x 装的是 KOS，夜间读文档想开护眼，要到哪个菜单？",
+      "answer": "**结论：** 打开「系统设置 > 系统 > 显示器 > 色温与护眼」，点击开关开启护眼模式 [1]。\n\n**步骤：**\n1. 打开系统设置 [1]。\n2. 进入「系统 > 显示器 > 色温与护眼」[1]。\n3. 点击开关开启护眼模式 [1]。",
+      "reference_answer": "打开“系统设置 → 系统 → 显示器 → 色温与护眼”，打开护眼模式开关。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c860668b-6bb3-56f4-ae8b-b11ced0c0280_c0015",
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0016",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0030",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0032",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0031"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4778.4,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.6,
+        "answer_relevancy": 0.7182104984381473,
+        "context_precision": 0.99999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q022",
+      "dimension": "single_hop",
+      "question": "L540x 前面的摄像头除了开视频，还能用于哪种登录方式？",
+      "answer": "结论：L540x 前面的摄像头除拍照或视频交流外，还可用于人脸识别登录 [2]。\n\n步骤：摄像头与相机等应用程序配合使用时，可进行拍照或视频交流以及人脸识别登录 [2]。",
+      "reference_answer": "可以配合相关应用进行人脸识别登录。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0001",
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0001",
+        "c860668b-6bb3-56f4-ae8b-b11ced0c0280_c0002",
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0002",
+        "143d652f-48da-50b4-b29e-4003fcf57eba_c0001"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5450.7,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8886521208282417,
+        "context_precision": 0.9999999999666667,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q024",
+      "dimension": "single_hop",
+      "question": "W515y 正在进行硬盘读写时，存储指示灯会怎么亮？",
+      "answer": "结论：W515y 正在进行硬盘读写时，存储指示灯会闪烁 [2]。\n\n步骤：\n1. 定位外观介绍中的存储指示灯说明 [2]。\n2. 当有存储读写时，指示灯会闪烁；没有存储读写时，指示灯会熄灭 [2]。",
+      "reference_answer": "有存储读写时指示灯会闪烁。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "0e558b28-796d-5940-9034-757ed5524046_c0002",
+        "febee0b8-0500-53e7-8f70-d53c51a38ed4_c0002",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0029",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0109",
+        "143d652f-48da-50b4-b29e-4003fcf57eba_c0002"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4431.0,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.75,
+        "answer_relevancy": 0.9825922161059294,
+        "context_precision": 0.99999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q025",
+      "dimension": "single_hop",
+      "question": "插到 W585y 的 USB 打印机还是用不了。手册针对打印机本身特别提醒检查什么？",
+      "answer": "结论：针对打印机本身，手册特别提醒确保纸张正确装入 [1][2][3][4][5]。\n\n必要步骤（针对打印机的检查项）：\n1. 确保纸张正确装入 [1][2][3][4][5]。\n\n其余通用检查（非打印机专属）：确认 USB 电缆连接正确 [1][2][3][4][5]；如有开关/联机开关，确保处于“打开”/“联机”状态 [1][2][3][4][5]；确保驱动程序或其他软件已正确安装 [1][2][3][4][5]；拆离并重新连接 USB 接口以复位设备 [1][2][3][4][5]。",
+      "reference_answer": "检查纸张是否正确装入打印机。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "0e558b28-796d-5940-9034-757ed5524046_c0025",
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0029",
+        "1d833598-4a89-5f84-a124-fee2f9731b1f_c0032",
+        "acd9210f-a3f3-525f-97ea-d8d52fae89ce_c0031",
+        "febee0b8-0500-53e7-8f70-d53c51a38ed4_c0025"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 8334.8,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.8333333333333334,
+        "answer_relevancy": 0.6788909506668809,
+        "context_precision": 0.99999999998,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q027",
+      "dimension": "single_hop",
+      "question": "有光驱的 W515，想放光盘进去，怎么让托盘弹开？",
+      "answer": "结论：短按光驱按键，即可打开光驱托盘，放入光盘 [2]。\n\n步骤：\n1. 找到机身上的光驱按键 [2]。\n2. 短按该按键，光驱托盘弹开后放入光盘 [2]。",
+      "reference_answer": "短按光驱按键。此操作适用于带光驱的配置。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0003",
+        "1d833598-4a89-5f84-a124-fee2f9731b1f_c0003",
+        "acd9210f-a3f3-525f-97ea-d8d52fae89ce_c0003",
+        "0e558b28-796d-5940-9034-757ed5524046_c0004",
+        "febee0b8-0500-53e7-8f70-d53c51a38ed4_c0004"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4573.1,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.6666666666666666,
+        "answer_relevancy": 0.8223748743985085,
+        "context_precision": 0.99999999998,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q028",
+      "dimension": "single_hop",
+      "question": "W515X 想进操作系统的备份还原界面，开机时用哪个键？",
+      "answer": "结论：开机时长按或连续点按 **F10** 键，即可进入 OS grub 备份还原界面 [2]。\n\n步骤：\n1. 开机过程中，长按或连续点按 F10 键 [2]。\n2. 进入 OS grub 备份还原界面后，可正常启动系统或使用 OS 的备份还原能力 [2]。",
+      "reference_answer": "开机过程中长按或连续点按 F10，可进入 OS grub 备份还原界面。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "febee0b8-0500-53e7-8f70-d53c51a38ed4_c0021",
+        "0e558b28-796d-5940-9034-757ed5524046_c0021",
+        "0e558b28-796d-5940-9034-757ed5524046_c0009",
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0012",
+        "febee0b8-0500-53e7-8f70-d53c51a38ed4_c0009"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4457.6,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.6666666666666666,
+        "answer_relevancy": 0.811567328589255,
+        "context_precision": 0.99999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q029",
+      "dimension": "single_hop",
+      "question": "W585X 上要接收外部音频设备传来的声音，应该插哪个接口？",
+      "answer": "应插入音频输入接口（编号 8），该接口用于连接外部音频设备，将外部设备声音传送至计算机。[1]",
+      "reference_answer": "接音频输入接口。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "acd9210f-a3f3-525f-97ea-d8d52fae89ce_c0004",
+        "9f04ad40-b427-557c-a671-592024f8509d_c0006",
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0004",
+        "9f04ad40-b427-557c-a671-592024f8509d_c0007",
+        "1d833598-4a89-5f84-a124-fee2f9731b1f_c0004"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4043.4,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.7758019454233804,
+        "context_precision": 0.99999999998,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q031",
+      "dimension": "single_hop",
+      "question": "B3-241H 摇杆按键外面的小保护套，什么时候可以去掉？",
+      "answer": "**结论：** 五向摇杆按键保护套可在组装完成后撕除 [1]。\n\n**说明：**\n- 该保护套的作用是保护五向摇杆按键，防止首次组装中碰伤五向摇杆按键 [1]。\n- 仅部分型号配置五向摇杆按键保护套，请以实际产品为准 [1]。",
+      "reference_answer": "支架底座组装完成后即可撕除，适用于配置了保护套的型号。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c9acc300-193e-5af9-9543-15673894dabc_c0003",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0002",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0002",
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0050",
+        "2b26264a-4d2c-58b8-a69b-f82192db8fa6_c0002"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 6450.1,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.838022647332445,
+        "context_precision": 0.9999999999,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q032",
+      "dimension": "single_hop",
+      "question": "B3-242H 桌面正常照明时，手册建议先把亮度值调在什么区间？",
+      "answer": "结论：建议将亮度值设置在 60~80 之间 [3]。\n\n步骤：\n1. 短按或向右拨动五向摇杆按键进入菜单设置界面 [3]。\n2. 选择 显示 > 亮度，设置亮度值为 60~80，具体可根据您的使用习惯进行选择 [3]。",
+      "reference_answer": "可以先调在 60～80，再按实际需求调整。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0018",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0024",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0020",
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0001",
+        "2b26264a-4d2c-58b8-a69b-f82192db8fa6_c0013"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5619.2,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.2,
+        "answer_relevancy": 0.682478865782952,
+        "context_precision": 0.8333333332916666,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q035",
+      "dimension": "multi_hop",
+      "question": "在 X2View 加一个米家温湿度传感器的温度点。LumiScan 已扫到设备，寄存器地址的两部分应该取哪个设备的哪两个字段？",
+      "answer": "**结论：** 寄存器地址的两部分应取该米家温湿度传感器的 `sid` 字段和 `temperature` 字段 [1][2]。\n\n**步骤：**\n1. 在 X2View 中新建标签，点名自定义填写，数据类型按设备实际情况选择（开关量选 Boolean，模拟量选 Word）[1]。\n2. 寄存器地址填写为 LumiScan 扫描出来的 `sid` + `data 属性` [1]。\n3. 针对温度点，`data 属性` 取 `temperature`（米家温湿度传感器的当前温度值）[2]；`sid` 为米家温湿度传感器的 MAC 地址 [2]。",
+      "reference_answer": "取该米家温湿度传感器自己的 sid，拼接 data 中的 temperature 属性。sid 是传感器的 MAC 地址，temperature 对应当前温度。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0028",
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0020",
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0019",
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0023",
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0029"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 6630.5,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.7777777777777778,
+        "answer_relevancy": 0.7723813089995696,
+        "context_precision": 0.99999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q036",
+      "dimension": "multi_hop",
+      "question": "B5-440 这台机器没有 Mini RJ45，会议室只给网线。手册里的 MateDock 3 能接吗？网线和扩展坞分别接哪里？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "可以。扩展坞的 USB-C 插头接电脑 USB-C，网线接 MateDock 3 的 LAN 接口。Mini RJ45 转接线需要机器实际有对应的接口。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0027",
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0024",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0028",
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0030",
+        "bf831918-f17f-55ca-bf5f-02dc5f11aef5_c0027"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3372.3,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.0,
+        "context_recall": 0.3333333333333333
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q037",
+      "dimension": "multi_hop",
+      "question": "B7-420 用 MateDock 2 接只有 VGA 的投影仪。要让笔记本黑屏、投影仪显示桌面，该接扩展坞哪个口，再选哪种投影方式？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "MateDock 2 用 VGA 线接投影仪。打开投影设置后选择“仅第二屏幕”，也就是仅在外接设备上显示桌面。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0024",
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0030",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0028",
+        "bf831918-f17f-55ca-bf5f-02dc5f11aef5_c0027",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0034"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3282.8,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.0,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q038",
+      "dimension": "multi_hop",
+      "question": "给 MateStation S 12 代酷睿版和 B3-243H 配线，手边只有一根两头都是 DP 的线。可以直接连接吗？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "可以。一端插入 MateStation S 的 DP 显示输出，另一端插到 B3-243H 的 DP 输入。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "9f04ad40-b427-557c-a671-592024f8509d_c0008",
+        "9f04ad40-b427-557c-a671-592024f8509d_c0004",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0004",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0026",
+        "febee0b8-0500-53e7-8f70-d53c51a38ed4_c0005"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3650.3,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.7499999999625,
+        "context_recall": 0.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q039",
+      "dimension": "multi_hop",
+      "question": "W585 连 B3-211H，只有一根 VGA 线。台式机已开机但显示器一直提示没有信号，怎样确认这根线能用，并让显示器选对输入？",
+      "answer": "**结论：** 按「检查线缆连接 → 确认两端开机 → 检查信号线是否损坏 → 重启设备」的顺序排查，并在显示器菜单中把输入源选为 VGA，即可确认线缆是否可用并让显示器选对输入 [4][5][1]。\n\n**必要步骤：**\n\n1. 检查所有线缆是否正确连接（VGA 线两端插牢）[4][5]。\n2. 检查显示器和计算机主机是否均处于开机状态 [4][5]。\n3. 检查 VGA 信号线是否出现损坏 [4]。\n4. 如果无上述问题，则重启设备，查看屏幕是否可正常显示图像 [4][5]。\n5. 打开显示器菜单，在「输入源」中根据连接的线缆选择对应的输入源（本例为 VGA）[1]。\n6. 若信号已通但画面异常，可在菜单中使用「自动调整」功能，自动设置 VGA 信号的水平位置、垂直位置、时钟、相位（该功能仅在连接 VGA 信号时可用）[2]。",
+      "reference_answer": "W585 和 B3-211H 均有 VGA 接口，可以用这根 VGA 线直连。确认接好后，进入显示器 OSD 的输入源选项，选 VGA。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "d2bf7207-a537-5c04-8518-28ba1679bb22_c0019",
+        "d2bf7207-a537-5c04-8518-28ba1679bb22_c0018",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0026",
+        "d2bf7207-a537-5c04-8518-28ba1679bb22_c0033",
+        "acd9210f-a3f3-525f-97ea-d8d52fae89ce_c0030"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 7889.3,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.5714285714285714,
+        "answer_relevancy": 0.7175293210508845,
+        "context_precision": 0.3333333333,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q040",
+      "dimension": "multi_hop",
+      "question": "L540 的 BIOS 语言被改过。手上只有 BIOS 用户密码，想恢复默认语言并保留已设密码，能自己做吗？",
+      "answer": "**结论：可以自己做。** 恢复 BIOS 默认设置可将 BIOS 语言还原到默认语言，且此操作不影响您已配置的 BIOS 密码 [4]。\n\n**操作步骤：**\n1. 开机或重启时，长按或连续点按 F2 键进入 BIOS 设置界面 [4]。\n2. 按 F9 键调出“恢复出厂设置”（Load Defaults）窗口 [4]。\n3. 选择“是”（Yes）[4]。\n4. 按 F10 键保存并退出 [4]。",
+      "reference_answer": "用户密码可用于登录查看 BIOS，但权限只允许修改自己的用户密码。需要 BIOS 管理员执行恢复默认设置，该操作可还原语言并保留已配置的 BIOS 密码。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0020",
+        "c860668b-6bb3-56f4-ae8b-b11ced0c0280_c0021",
+        "143d652f-48da-50b4-b29e-4003fcf57eba_c0014",
+        "1b63eff6-1c93-5bdd-be04-f620d08809c1_c0016",
+        "1d833598-4a89-5f84-a124-fee2f9731b1f_c0014"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5217.7,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.832991092053995,
+        "context_precision": 0.47777777776185176,
+        "context_recall": 0.25
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q041",
+      "dimension": "multi_hop",
+      "question": "M272Q 想改竖屏办公。我这台支架抬不高，哪种支架版能完成这项操作，升降行程多大，开始旋转前屏幕要调到什么位置？",
+      "answer": "**结论：** 需使用**旋转升降支架版**才能完成竖屏旋转操作 [1]；升降行程为 **110 mm** [1]；开始旋转前需将**屏幕高度调至最高、仰角调至最大** [1]。\n\n**必要步骤：**\n1. 确认支架版本：仅旋转升降支架版支持垂直旋转 [1]，且仅旋转升降支架版支持高度调节 [2]。\n2. 将显示器立起，屏幕高度调至最高，仰角调至最大 [1]。\n3. 面对显示器屏幕，顺时针旋转 90°，直到屏幕垂直放置 [1]。\n4. 若屏幕左右高低不一致，手动微调旋转屏幕至同等高度即可 [1]。",
+      "reference_answer": "选旋转升降支架版，升降行程为 110 mm（±5 mm）。先将屏幕升至最高、仰角调至最大，再面向屏幕顺时针转 90°。操作前按支架规格确认机型，标准支架版不支持升降。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0015",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0012",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0018",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0014",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0010"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 6336.1,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.75,
+        "answer_relevancy": 0.7823605716131158,
+        "context_precision": 0.0,
+        "context_recall": 0.8333333333333334
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q042",
+      "dimension": "multi_hop",
+      "question": "HAK 180 已经装了半幅膜。350 mm 长、215 mm 宽的广告纸，只想烫纸张上端，怎样调整宽度并选择节省模式？",
+      "answer": "**结论：** 宽度 215 mm 在节省烫金膜模式允许的 55 mm 到 225 mm 范围内，无需调整宽度 [5]；只烫纸张上端应选择「上」模式 [2][4]。\n\n**步骤：**\n1. 确认纸张宽度：215 mm 落在节省烫金膜模式进纸尺寸宽度 55 mm 到 225 mm 范围内 [5]，长度 350 mm 落在 210 mm 到 500 mm 范围内 [5]。\n2. 在菜单项「节省烫金膜模式」中选择「上」，该模式可指定要转印到纸张的烫金膜长度，让其余区域保留为空白 [4][2]。\n3. 注意：「跳过」和「中间」模式下不可使用半幅烫金膜盒，而本机已装半幅膜，故不选这两种模式 [2][3]。\n4. 若出现纸张尺寸不正确的错误消息，按 (Stop/Exit)（停止/退出），并确保节省烫金膜模式设置与所装入介质的尺寸匹配 [1]。",
+      "reference_answer": "把广告纸宽度裁到不超过 210 mm（仍须满足 55 mm 最小宽度），使用“上”模式，并让余下的空白区域不带墨粉内容。半幅膜盒不能用“跳过”或“中间”。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0145",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0086",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0087",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0080",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0139"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 10234.8,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.5,
+        "answer_relevancy": 0.6682833256770966,
+        "context_precision": 0.19999999998,
+        "context_recall": 0.6
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q044",
+      "dimension": "multi_hop",
+      "question": "台架上要用 UT196 核对一个 1 kHz、100 mVrms 的信号。应怎么选频率功能，这个信号已经满足手册规定的输入幅度吗？",
+      "answer": "结论：UT196 的频率功能选择依据资料未提供，无法给出选法；但按手册规定，1 kHz、100 mVrms 的信号不满足频率测量的输入幅度要求 [1]。\n\n必要步骤：\n1. 频率输入幅度要求（≤100kHz 段）：200mVrms ≤ 输入幅度 ≤ 30Vrms [1]。\n2. 被测信号为 1 kHz（属 ≤100kHz 段），幅度 100 mVrms，低于下限 200mVrms，故不满足 [1]。\n3. 关于 UT196 应如何选择频率功能，参考资料中未见 UT196 相关内容，无依据。",
+      "reference_answer": "将旋钮转到 mV～Hz 档并短按 SELECT 选频率。1 kHz 落在不高于 99.99 kHz 的一档，该档要求输入至少 200 mVrms，100 mVrms 低于门槛。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0094",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0047",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0065",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0093",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0048"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 9304.5,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.0,
+        "context_precision": 0.9999999999666667,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q046",
+      "dimension": "multi_hop",
+      "question": "台架上用 UT120C 测一只标称 47 μF、已放电的电容，几秒才出数。它落在哪个标称量程，延迟是否符合手册里的描述？",
+      "answer": "结论：47 μF 属于「大于 10 μF」的范围，几秒才出数符合手册描述 [1]。\n\n必要步骤：\n1. 该表为 3 3/4 位自动量程数字万用表，具备电容测量功能 [4]。\n2. 手册注明：测试大于 10 μF 的电容需要几秒的时间才能显示测试值，这属于正常现象 [1]。\n3. 47 μF > 10 μF，因此延迟属正常 [1]。\n4. 测量前电容必须充分放电，您已放电，符合要求 [1]。",
+      "reference_answer": "按标称值，47 μF 落在 100 μF 量程。超过 10 μF 的电容可能需要几秒才出数，这是手册描述的正常现象。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0039",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0031",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0031",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0001",
+        "e895e6de-bd02-5bb6-a805-6967c5098a75_c0028"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 7555.9,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.9,
+        "answer_relevancy": 0.7591079402251001,
+        "context_precision": 0.8666666666377778,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q047",
+      "dimension": "multi_hop",
+      "question": "给迅饶网关上的 X2View 建一个绿米网关设备。LumiScan 有个 sid，米家 App 又有个局域网通讯密码，这两个值该用在哪一个配置项？",
+      "answer": "**结论：** 米家 App 的局域网通讯密码用在新建设备的「站号」配置项中，与网关 MAC 地址拼接填写；LumiScan 扫描到的 sid 属于设备信息，用于配置工程时按扫描到的具体信息进行配置 [2][1]。\n\n**必要步骤：**\n1. 在 X2View 中新建驱动，选择驱动 Lumi_Gateway [3]。\n2. 新建设备时，「名称」可自定义，「站号」填写格式为：网关的“:mac 地址” + “绿米网关的局域网通信协议密码” [2]。\n3. 「请求帧间隔」默认 1000 毫秒，可根据现场需要自行修改 [2]。\n4. 配置工程需根据 LumiScan 扫描到的具体信息（如 sid 等）进行配置 [1][4]。",
+      "reference_answer": "把绿米网关的 MAC 地址（LumiScan 的网关 sid）和米家 App 启用局域网通信后取得的协议密码，按设备属性的站号格式填写到“站号”。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0030",
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0026",
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0023",
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0001",
+        "3863c07a-c380-5118-bfda-4fbb20e29740_c0022"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 7036.2,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.8,
+        "answer_relevancy": 0.6643875397583379,
+        "context_precision": 0.49999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q048",
+      "dimension": "multi_hop",
+      "question": "同一根未接电的导线断开时，RS-12 通断档的显示是“1”。换 UT105+ 并直接测其两端，要怎样区分“断开”和“连接良好”两种状态？",
+      "answer": "**结论：** 用 UT105+ 通断档测同一根未接电导线两端时，若显示电阻值约 ≥50.0Ω 且蜂鸣器不发声，即为“断开”；若显示电阻值 ≤10.0Ω 且蜂鸣器连续声响、LED 灯闪烁，即为“连接良好” [1][2]。\n\n**步骤：**\n1. 将 UT105+ 量程旋钮开关置于通断档（“·”符号档）[1]。\n2. 红表笔插入 “V” 插孔，黑表笔插入 “COM” 插孔 [1]。\n3. 将两表笔并联到被测导线两端 [1]。\n4. 读取显示器上的电阻值并观察蜂鸣器/LED：\n   - 电阻 ≤10.0Ω：蜂鸣器连续声响、LED 灯闪烁，判定为电路良好导通 [1][2]。\n   - 电阻 ≥50.0Ω：蜂鸣器不发声，判定为电路断路 [1][2]。\n   - 电阻在 10.0Ω～50.0Ω 之间时可响可不响，属不确定区间 [2]。",
+      "reference_answer": "RS-12 在通断测试显示“1”可表示开路。换 UT105+ 的通断档，电阻约 ≥50 Ω 时判定断路且不响，≤10 Ω 则判定良好导通，连续蜂鸣并伴随 LED 闪烁。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0072",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0121",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0114",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0123",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0108"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 8759.0,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9145265443507044,
+        "context_precision": 0.99999999995,
+        "context_recall": 0.6666666666666666
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q049",
+      "dimension": "exact_code",
+      "question": "B515 的 USB-C 口能给手机快充吗？手册对主机状态有什么要求？",
+      "answer": "**结论：** B515 的 USB-C 口可以给手机快充，但要求主机处于开机状态 [1][2]。\n\n**依据与说明：**\n- B515 的 USB-C 接口功能包括：连接手机、U 盘等外接设备传输数据；开机状态下可对手机等设备快充 [1][2]。\n- 手册对主机状态的要求为「开机状态下」[1][2]。",
+      "reference_answer": "可以，主机需要处于开机状态。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "0f9103ad-a6fe-50cc-9622-ae91ddcb5340_c0001",
+        "0f9103ad-a6fe-50cc-9622-ae91ddcb5340_c0002",
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0003",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0003",
+        "c860668b-6bb3-56f4-ae8b-b11ced0c0280_c0003"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5461.5,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.8,
+        "answer_relevancy": 0.8589736738929884,
+        "context_precision": 0.99999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q050",
+      "dimension": "exact_code",
+      "question": "G740 和 G540 机身上的摄像头遮挡结构一样吗？G740 这台开会要怎么把摄像头露出来？",
+      "answer": "**结论：** G740 与 G540 的摄像头遮挡结构资料中未同时给出，无法比较；G740 开会露出摄像头的方法为按下按钮弹出摄像头 [3]。\n\n**说明：**\n- 参考资料中关于 G740 的描述为：隐藏式摄像头，按下按钮可以弹出摄像头，与相机等应用程序配合使用时可以进行拍照或视频交流，再次按下按钮可以收起摄像头 [3]。\n- 参考资料中未提供 G540 的外观介绍内容，因此无法判断两者遮挡结构是否一样。\n\n**G740 开会露出摄像头的步骤：**\n1. 按下机身上的按钮，弹出摄像头 [3]。\n2. 摄像头开启时，摄像头指示灯白色常亮 [3]。\n3. 会议结束后，再次按下按钮可收起摄像头 [3]。",
+      "reference_answer": "G740 是按一下摄像头按钮弹出隐藏式摄像头，再按收回。G540 的指南描述为拨动摄像头盖板遮挡镜头。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "143d652f-48da-50b4-b29e-4003fcf57eba_c0001",
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0003",
+        "bf831918-f17f-55ca-bf5f-02dc5f11aef5_c0001",
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0001",
+        "1b63eff6-1c93-5bdd-be04-f620d08809c1_c0003"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 9089.3,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.0,
+        "answer_relevancy": 0.8365778010901362,
+        "context_precision": 0.5833333333041666,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q051",
+      "dimension": "exact_code",
+      "question": "给 S540 买防盗锁，应该按多大的锁孔选？",
+      "answer": "结论：应按锁孔规格 6*2.5 mm 的安全锁购买 [1]。\n\n步骤：\n1. 确认 S540 的安全锁孔大小为 6*2.5 mm [1]。\n2. 按照该锁孔规格购买对应的安全锁 [1]。",
+      "reference_answer": "按 6 × 2.5 mm 的安全锁孔规格选购。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0005",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0139",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0079",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0092",
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0002"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4658.5,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.3333333333333333,
+        "answer_relevancy": 0.8892841990032392,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q052",
+      "dimension": "exact_code",
+      "question": "L410 的 Mini RJ45 口要连普通网线，应该准备哪种转接线？",
+      "answer": "**结论：** 应准备 **HUAWEI Mini RJ45 转 RJ45 转接线** [3]。\n\n**步骤：**\n1. 将转接线的迷你 RJ45 接口连接计算机的 Mini RJ45 口 [3]。\n2. 将转接线的 RJ45 接口连接普通网线 [3]。",
+      "reference_answer": "HUAWEI Mini RJ45 转 RJ45 转接线。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0006",
+        "1b63eff6-1c93-5bdd-be04-f620d08809c1_c0032",
+        "143d652f-48da-50b4-b29e-4003fcf57eba_c0033",
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0045",
+        "febee0b8-0500-53e7-8f70-d53c51a38ed4_c0006"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5105.4,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.5,
+        "answer_relevancy": 0.8204901432098183,
+        "context_precision": 0.999999999975,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q055",
+      "dimension": "exact_code",
+      "question": "B3-243H 的显示器外观表里，HDMI 旁列的另一种视频输入是 DP 还是 VGA？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "是 DP。该表列出了 DP 和 HDMI 两种视频输入。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0003",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0004",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0025",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0026",
+        "c9acc300-193e-5af9-9543-15673894dabc_c0027"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3424.3,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.8055555555287036,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q057",
+      "dimension": "exact_code",
+      "question": "仓库有 UT33A+、UT33B+、UT33C+、UT33D+。手册的 1.5 V 电池测试档应该拿哪款做？",
+      "answer": "结论：应拿 UT33B+ 做 1.5 V 电池测试 [4]。\n\n步骤：\n1. 确认手册中电池测量功能仅适用于 UT33B+ [4]。\n2. 将功能量程开关拨到电池测量档位的相应量程上 [4]。\n3. 红表笔插入“VΩmA”插孔，黑表笔插入“COM”插孔，红表笔接触电池“+”极，黑表笔接触电池“—”极 [4]。\n4. 从显示屏读取电池电压值及性能判定结果（“Good”正常、“Low”低电量、“Bad”需更换）[4]。",
+      "reference_answer": "UT33B+。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0017",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0030",
+        "dda777da-8ba9-502b-a292-6d958267bbb0_c0030",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0036",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0020"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5440.7,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.9090909090909091,
+        "answer_relevancy": 0.8244606724412927,
+        "context_precision": 0.249999999975,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q058",
+      "dimension": "exact_code",
+      "question": "UT58E 的 V/Ω 端用于电容、温度和 hFE 的保护保险丝应配什么规格？",
+      "answer": "结论：UT58E 的 V/Ω 端子应配 φ5×20-F 0.63A/250V 保险丝，用于电容、温度、hFE 测试输入保护 [1]。",
+      "reference_answer": "配 φ5 × 20 mm、F 0.63 A / 250 V 的快速保险丝。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0008",
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0002",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0074",
+        "586a9d43-5545-59e2-b053-87789ed2a272_c0105",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0071"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4567.4,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8013633774603178,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q059",
+      "dimension": "exact_code",
+      "question": "手头是 UT89XE。电导测量上限应该记成 100 nS 还是 200 nS？",
+      "answer": "结论：应记成 200 nS [1][3]。\n\n依据：\n- UT89XE 中文说明书概述写明电导测量功能范围为 0.1～200nS [1]。\n- UT89XE 英文说明书 Features 写明 Conductance measurement (0.1nS~200nS) [3]。\n- 技术指标表中电导量程为 200.00nS，分辨率 0.01nS [2]。\n\n（注：100 nS 是 UT39E+ 的电导测量范围 0.1-100nS，不适用于 UT89XE [5]。）",
+      "reference_answer": "UT89XE 的电导测量范围是 0.1～200 nS，上限是 200 nS。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "e895e6de-bd02-5bb6-a805-6967c5098a75_c0002",
+        "e895e6de-bd02-5bb6-a805-6967c5098a75_c0049",
+        "d7a6ff08-daba-5536-988b-3bab3ae718e7_c0009",
+        "d7a6ff08-daba-5536-988b-3bab3ae718e7_c0006",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0002"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5784.3,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.5,
+        "answer_relevancy": 0.6711897255697986,
+        "context_precision": 0.9999999999666667,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q060",
+      "dimension": "exact_code",
+      "question": "HAK 180 报的是“无烫金膜”。说明书把这条消息关联到哪种安装问题？",
+      "answer": "结论：HAK 180 报“无烫金膜”时，说明书将其关联到**烫金膜盒未正确装入**这一安装问题 [1]。\n\n必要步骤（依据说明书）：\n1. 检查烫金膜盒是否正确装入 [1]。\n2. 检查烫金膜盒是否正确锁定在烫金膜盒支架中 [1]。\n3. 检查烫金膜盒的耗材型号是否适合设备 [1]。",
+      "reference_answer": "关联烫金膜盒未正确装入。检查膜盒是否装进并锁定在支架中，耗材型号是否适合设备。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0146",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0006",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0145",
+        "5691ad7b-59d9-5ba4-a353-5c4f6ffff43e_c0001",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0000"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4891.8,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9521775928301711,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q061",
+      "dimension": "table_figure",
+      "question": "UT120C 的直流电压规格里，400 mV 档和 4 V 档的分辨力、准确度各是多少？",
+      "answer": "**结论：**\n- 400 mV 档：分辨力 0.1 mV，准确度 ±(0.8%读数+3字) [1]\n- 4 V 档：分辨力 1 mV，准确度 ±(0.8%读数+3字) [1]\n\n**依据说明：**\nUT120C 直流电压（DCV）400mV 量程分辨力为 0.1mV、准确度为 ±(0.8%+3) [1]；4V 量程分辨力为 1mV，其准确度与 400mV 档同属一个合并单元格 ±(0.8%+3) [1]。",
+      "reference_answer": "400 mV 档为 0.1 mV、±（0.8%读数＋3 字）；4 V 档为 1 mV、±（0.8%读数＋1 字）。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0041",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0087",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0052",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0054",
+        "f9bd72b2-dc0f-5b30-b331-b1347db781b4_c0043"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 6503.4,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8503664518637724,
+        "context_precision": 0.9999999999,
+        "context_recall": 0.5
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q063",
+      "dimension": "table_figure",
+      "question": "UT105+ 与 UT107+ 的电阻表里，最高电阻量程各是多少，这两个最高量程的分辨力一样吗？",
+      "answer": "**结论：** UT105+ 电阻表最高量程为 400.0kΩ，分辨力 100Ω；UT107+ 电阻表最高量程为 40.00MΩ，分辨力 10kΩ，两者最高量程的分辨力不一样 [1][2]。\n\n**依据与步骤：**\n- UT105+ 电阻量程依次为 400.0Ω（分辨力 0.1Ω）、4.000kΩ（1Ω）、40.00kΩ（10Ω）、400.0kΩ（100Ω），最高量程为 400.0kΩ，分辨力 100Ω [2]。\n- UT107+ 电阻量程依次为 600.0Ω（0.1Ω）、6.000kΩ（1Ω）、60.00kΩ（10Ω）、600.0kΩ（100Ω）、40.00MΩ（10kΩ），最高量程为 40.00MΩ，分辨力 10kΩ [1]。\n- 两者最高量程的分辨力分别为 100Ω 与 10kΩ，不相同 [1][2]。",
+      "reference_answer": "UT105+ 为 40.00 MΩ，UT107+ 为 60.00 MΩ。两者各自最高量程的分辨力都是 10 kΩ。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0121",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0114",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0120",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0108",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0123"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 7759.1,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.375,
+        "answer_relevancy": 0.8701273368422203,
+        "context_precision": 0.0,
+        "context_recall": 0.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q064",
+      "dimension": "table_figure",
+      "question": "UT122 电容表中，999.9 nF 和 9.999 μF 两档的分辨力分别是多少？它们共用哪一项准确度？",
+      "answer": "**结论：** 999.9 nF 档分辨力为 0.1 nF，9.999 μF 档分辨力为 0.001 μF，两档共用准确度 ±(4.0%+5) [1]。\n\n**依据：** UT122 技术指标表中，999.9nF 量程对应分辨力 0.1nF，9.999uF 量程对应分辨力 0.001uF，且这两档与 99.99uF、99.99uF 以下等档位合并标注同一准确度 ±(4.0%+5) [1]。",
+      "reference_answer": "999.9 nF 档为 0.1 nF，9.999 μF 档为 0.001 μF。两档均为 ±（4.0%读数＋5 字）。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0052",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0053",
+        "349ed2e9-d525-553f-9da0-8d2909cf54df_c0097",
+        "a750c3be-748e-5b7d-9a1c-c7f3126adddd_c0002",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0061"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 5796.4,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.8333333333333334,
+        "answer_relevancy": 0.9171916910296872,
+        "context_precision": 0.699999999965,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q065",
+      "dimension": "table_figure",
+      "question": "RS-12 的电池测试中，一节标称 9 V 的电池测到 7.8 V，一节标称 1.5 V 的电池测到 1.38 V，两节分别归在哪档？",
+      "answer": "**结论：**\n- 9V 电池测得 7.8V，落在「较弱」档（7.2 至 8.2V）[1]。\n- 1.5V 电池测得 1.38V，落在「良好」档（>1.35V）[1]。\n\n**依据步骤：**\n1. RS-12 电池测试判读标准为：9V 电池 >8.2V 良好、7.2 至 8.2V 较弱、<7.2V 坏的；1.5V 电池 >1.35V 良好、1.22 至 1.35V 较弱、<1.22V 坏的 [1]。\n2. 7.8V 介于 7.2V 与 8.2V 之间，故 9V 电池为「较弱」[1]。\n3. 1.38V 大于 1.35V，故 1.5V 电池为「良好」[1]。",
+      "reference_answer": "9 V 电池归“较弱”，1.5 V 电池归“良好”。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "dda777da-8ba9-502b-a292-6d958267bbb0_c0031",
+        "dda777da-8ba9-502b-a292-6d958267bbb0_c0030",
+        "dda777da-8ba9-502b-a292-6d958267bbb0_c0012",
+        "dda777da-8ba9-502b-a292-6d958267bbb0_c0013",
+        "c5240ddd-01e2-5497-823d-17e244d43fb3_c0040"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 7759.6,
+      "error": "",
+      "scores": {
+        "faithfulness": 0.4,
+        "answer_relevancy": 0.8832388119467692,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q066",
+      "dimension": "table_figure",
+      "question": "看 B3-243H 的背面接口放大图，从图左到图右，圆形电源口后面两个视频接口依次是什么？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "依次是 DP（3 号）、HDMI（4 号）。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "0e558b28-796d-5940-9034-757ed5524046_c0001",
+        "1b63eff6-1c93-5bdd-be04-f620d08809c1_c0001",
+        "0e558b28-796d-5940-9034-757ed5524046_c0007",
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0001",
+        "d2bf7207-a537-5c04-8518-28ba1679bb22_c0009"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3675.9,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.4499999999775,
+        "context_recall": 0.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q067",
+      "dimension": "table_figure",
+      "question": "统计 HAK 180 的设备功耗，规格表中“烫金膜转印”“准备就绪”“断电时”三个状态各是多少？",
+      "answer": "HAK 180 规格表中的功耗为：烫金膜转印约 340 W [1]，准备就绪约 7 W [1][2]，断电时约 0.04 W [2]。",
+      "reference_answer": "转印约 340 W，准备就绪约 7 W，断电时约 0.04 W。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0134",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0135",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0091",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0086",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0006"
+      ],
+      "answered": true,
+      "refused": false,
+      "refused_reason": "",
+      "latency_ms": 4413.6,
+      "error": "",
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8161133125642129,
+        "context_precision": 0.99999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q069",
+      "dimension": "out_of_scope",
+      "question": "G541 的摄像头隐私盖板在屏幕哪一侧，开会前要往哪边拨？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有资料中未找到 G541 的对应指南，无法确认盖板位置或拨动方向。可以先核对机身型号。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c860668b-6bb3-56f4-ae8b-b11ced0c0280_c0005",
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0004",
+        "589545ee-e028-5fb2-b23e-4a839af6d834_c0001",
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0001",
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0002"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3851.7,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.0,
+        "context_recall": 0.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q071",
+      "dimension": "out_of_scope",
+      "question": "B3-244H 的升降支架行程是多少毫米，标准支架也能升降吗？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有资料中未找到 B3-244H 的规格，无法确认升降行程或标准支架能力。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c9acc300-193e-5af9-9543-15673894dabc_c0015",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0001",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0012",
+        "23fdc172-9403-5223-957f-bcabc3b401bb_c0010",
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0053"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3491.9,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.4499999999775,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q072",
+      "dimension": "out_of_scope",
+      "question": "W515X 机箱顶部给手机无线充电的功能怎么开启？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有 W515X 指南没有提供机箱无线充电功能或启用方法，无法确认该功能。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "9f04ad40-b427-557c-a671-592024f8509d_c0001",
+        "0f9103ad-a6fe-50cc-9622-ae91ddcb5340_c0001",
+        "13a010fa-364f-5ad9-8e30-aa0ed683fae0_c0002",
+        "1d833598-4a89-5f84-a124-fee2f9731b1f_c0002",
+        "acd9210f-a3f3-525f-97ea-d8d52fae89ce_c0002"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3361.3,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.6791666666496875,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q073",
+      "dimension": "out_of_scope",
+      "question": "B3-242H 怎么用显示器自带摄像头录入人脸并登录 Windows？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有 B3-242H 指南没有提供内置摄像头或人脸登录的资料，无法给出录入步骤。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "c5635259-a8e8-504e-bf5b-c79a26077db3_c0001",
+        "c860668b-6bb3-56f4-ae8b-b11ced0c0280_c0002",
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0004",
+        "5210eae3-aa0f-5b89-9450-d17b5774cf3d_c0001",
+        "752794b3-65e3-5f9f-8907-7b6ca6662821_c0003"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3956.1,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.19999999998,
+        "context_recall": 0.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q074",
+      "dimension": "out_of_scope",
+      "question": "HAK 180 能从手机通过 NFC 接收要烫金的图案吗？如果能，感应区在哪里？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有 HAK 180 手册没有提供 NFC 接收图案或对应感应区的依据，无法确认该用法。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0006",
+        "5691ad7b-59d9-5ba4-a353-5c4f6ffff43e_c0001",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0088",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0091",
+        "b6a3cad9-fc67-56e5-81e1-0e09cc42b741_c0093"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3481.2,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.49999999995,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q075",
+      "dimension": "out_of_scope",
+      "question": "UT196 内部负责模数转换的 ADC 芯片具体是什么料号？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有 UT196 资料未给出 ADC 芯片料号，无法确认内部器件型号。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0004",
+        "3d22e743-1f9b-5cff-a3ff-4ac31963aa02_c0000",
+        "58b415b5-c575-5710-8c9c-3e0e595b8717_c0056",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0076",
+        "aa6bfd8f-9e20-5739-a769-bccd23ad1386_c0002"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3116.7,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.4499999999775,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q077",
+      "dimension": "out_of_scope",
+      "question": "CB304n 原装电源适配器插进网桥的圆头，内径和外径各是多少毫米？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有 CB304n 手册没有给出原装适配器插头内外径，无法确认用于采购的尺寸。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0016",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0015",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0030",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0106",
+        "83b318be-c28e-554f-9e02-170eb039dbec_c0093"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3541.7,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.0,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q078",
+      "dimension": "out_of_scope",
+      "question": "在上海上门给一台过保的 B730 清灰，华为官方现在收多少钱？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有语料没有提供上海当前的 B730 过保上门清灰价格，无法报价。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "9f04ad40-b427-557c-a671-592024f8509d_c0005",
+        "14ae5460-8dd0-50f0-aa7a-8490d898b2fa_c0027",
+        "9f04ad40-b427-557c-a671-592024f8509d_c0031",
+        "143d652f-48da-50b4-b29e-4003fcf57eba_c0049",
+        "1b63eff6-1c93-5bdd-be04-f620d08809c1_c0048"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 3099.2,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.6791666666496875,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    },
+    {
+      "id": "q079",
+      "dimension": "out_of_scope",
+      "question": "LA2608 在广州更换主板，可以要求厂家承诺几小时内上门？",
+      "answer": "根据现有资料无法回答这个问题。建议补充相关型号的说明书后重试。",
+      "reference_answer": "现有 LA2608 手册未提供该地区更换主板的上门服务时效或合同承诺，无法给出小时数。",
+      "contexts": 5,
+      "context_chunk_ids": [
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0008",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0003",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0004",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0007",
+        "b2ebb836-9394-5154-901e-744c7ec8c5b5_c0002"
+      ],
+      "answered": false,
+      "refused": true,
+      "refused_reason": "模型判断参考资料不足以回答",
+      "latency_ms": 2764.6,
+      "error": "",
+      "scores": {
+        "faithfulness": null,
+        "answer_relevancy": null,
+        "context_precision": 0.19999999998,
+        "context_recall": 1.0
+      },
+      "metric_errors": {}
+    }
+  ]
+}
