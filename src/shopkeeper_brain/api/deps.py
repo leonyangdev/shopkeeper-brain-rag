@@ -24,12 +24,13 @@ from dataclasses import replace
 from fastapi import Request
 
 from shopkeeper_brain.api.document_service import DocumentService
-from shopkeeper_brain.api.schemas import AblationOverrides
+from shopkeeper_brain.api.schemas import AblationOverrides, AgenticOverrides
 from shopkeeper_brain.chunking.factory import build_chunker
 from shopkeeper_brain.config.settings import Settings, get_settings
 from shopkeeper_brain.conversation.base import BaseConversationStore
 from shopkeeper_brain.conversation.factory import build_conversation_store
 from shopkeeper_brain.core.ablation import AblationConfig
+from shopkeeper_brain.core.agentic import AgenticConfig
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.embedding.base import BaseEmbedder
 from shopkeeper_brain.embedding.factory import get_embedder
@@ -99,6 +100,34 @@ def resolve_ablation(
     if not updates:
         return config
     return replace(config, **updates)
+
+
+def resolve_agentic(
+    settings: Settings,
+    overrides: AgenticOverrides | None,
+) -> AgenticConfig:
+    """把服务端配置与请求级覆盖合并成一次运行的自修正参数快照。
+
+    与 `resolve_ablation` 同构：`None` 或全空表示沿用服务端配置，
+    显式传入的字段才覆盖。返回值不可变，保证一次运行内参数不漂移。
+
+    Args:
+        settings: 服务端配置。
+        overrides: 请求级覆盖。
+
+    Returns:
+        新的自修正参数快照。
+
+    Raises:
+        ConfigError: 覆盖值超出合法范围（由 `AgenticConfig` 校验）。
+    """
+    config = settings.to_agentic_config()
+    if overrides is None:
+        return config
+    updates = overrides.updates()
+    if not updates:
+        return config
+    return config.with_overrides(updates)
 
 
 class ApiContainer:
@@ -256,17 +285,20 @@ class ApiContainer:
         ablation: AblationConfig | None = None,
         *,
         top_k: int | None = None,
+        agentic: AgenticConfig | None = None,
     ) -> RAGPipeline:
         """按开关快照装配一条问答流水线。
 
         Args:
             ablation: 开关快照。省略时取服务端配置。
             top_k: 每路召回深度。省略时用配置值；检索调试页会按请求覆盖。
+            agentic: 自修正参数快照。省略时取服务端配置。
 
         Returns:
             可直接执行 `retrieve` / `ask` / `stream_answer` 的流水线。
         """
         resolved = ablation or self._settings.to_ablation_config()
+        resolved_agentic = agentic or self._settings.to_agentic_config()
         retrievers: dict[RecallSource, BaseRetriever] = {
             RecallSource.DENSE: DenseRetriever(self.embedder, self.vector_store),
             RecallSource.SPARSE: SparseRetriever(self.embedder, self.vector_store),
@@ -314,12 +346,7 @@ class ApiContainer:
             context_top_k=context_top_k,
             tenant_id=self._settings.default_tenant_id,
             evidence_budget=self._settings.evidence_budget,
-            max_retry=self._settings.max_retry,
-            context_quality_threshold=self._settings.context_quality_threshold,
-            context_quality_min_strength=self._settings.context_quality_min_strength,
-            context_quality_min_coverage=self._settings.context_quality_min_coverage,
-            grounding_min_overlap=self._settings.grounding_min_overlap,
-            history_turns=self._settings.agent_history_turns,
+            agentic=resolved_agentic,
         )
 
     def _build_image_enricher(self) -> ImageEnricher | None:

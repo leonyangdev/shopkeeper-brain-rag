@@ -25,8 +25,11 @@ import { describeError, getHealth } from "@/lib/api";
 import { streamRetrieveTrace } from "@/lib/trace-stream";
 import {
   ABLATION_LABELS,
+  AGENTIC_FIELDS,
   DEFAULT_ABLATION,
+  DEFAULT_AGENTIC,
   type AblationSwitches,
+  type AgenticParams,
   type AnswerPayload,
   type TraceFrame,
 } from "@/lib/types";
@@ -34,16 +37,16 @@ import { cn, formatDuration } from "@/lib/utils";
 
 type StageFrame = Extract<TraceFrame, { type: "stage" }>;
 
-const STAGE_LOCKED: Array<keyof AblationSwitches> = ["enable_self_correction"];
-
-// v2：阶段 5 的图谱开关曾经被 UI 锁死并写进本地存储（恒为 false），
-// 旧 key 里的值会盖掉服务端刚打开的配置。换 key 让旧偏好一次性失效。
-const STORAGE_KEY = "shopkeeper:debug-switches:v2";
+// v3：自修正开关此前在 UI 上锁死为 false 并被写进 v2，旧偏好会盖掉
+// 服务端配置。换 key 让旧值一次性失效；这也是为什么偏好里只存用户真正
+// 能改的字段，而不是整份服务端快照。
+const STORAGE_KEY = "shopkeeper:debug-switches:v3";
 
 export default function DebugPage() {
   const [query, setQuery] = useState("华为擎云 W515X 如何安装内存？");
   const [topK, setTopK] = useState(20);
   const [switches, setSwitches] = useState<AblationSwitches>(DEFAULT_ABLATION);
+  const [agentic, setAgentic] = useState<AgenticParams>(DEFAULT_AGENTIC);
   const [generate, setGenerate] = useState(true);
   const [running, setRunning] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -57,8 +60,13 @@ export default function DebugPage() {
     elapsedMs: number;
     contextCount: number;
     fingerprint: string;
+    attempts?: number;
+    qualityScore?: number;
   } | null>(null);
   const [activeKey, setActiveKey] = useState<NodeKey | null>(null);
+  // 当前第几轮检索。自修正开启时同一批节点会重复推送，靠它判断「新一轮」。
+  const [attempt, setAttempt] = useState(1);
+  const attemptRef = useRef(1);
   const [restored, setRestored] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -72,6 +80,7 @@ export default function DebugPage() {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     let saved: {
       switches?: Partial<AblationSwitches>;
+      agentic?: Partial<AgenticParams>;
       generate?: boolean;
     } | null = null;
     if (raw) {
@@ -85,9 +94,14 @@ export default function DebugPage() {
       .then((data) => {
         const base = { ...DEFAULT_ABLATION, ...(data.ablation ?? {}) };
         const merged = { ...base, ...(saved?.switches ?? {}) };
-        // 阶段 6 的开关在 UI 上锁死，脏数据不该把它显示成已开启。
-        for (const key of STAGE_LOCKED) merged[key] = DEFAULT_ABLATION[key];
         setSwitches(merged);
+        // 参数同样以服务端为基线、本地偏好覆盖：这样换了服务端默认阈值后，
+        // 没动过参数的页面会跟随新默认值，而不是永远停在旧值。
+        setAgentic({
+          ...DEFAULT_AGENTIC,
+          ...(data.agentic ?? {}),
+          ...(saved?.agentic ?? {}),
+        });
         if (typeof saved?.generate === "boolean") setGenerate(saved.generate);
       })
       .catch((cause) => setError(describeError(cause)))
@@ -99,13 +113,16 @@ export default function DebugPage() {
     if (!restored) return;
     window.localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ switches, generate }),
+      JSON.stringify({ switches, agentic, generate }),
     );
-  }, [restored, switches, generate]);
+  }, [restored, switches, agentic, generate]);
 
   const toggle = (key: keyof AblationSwitches) => {
-    if (STAGE_LOCKED.includes(key)) return;
     setSwitches((current) => ({ ...current, [key]: !current[key] }));
+  };
+
+  const updateAgentic = (key: keyof AgenticParams, value: number) => {
+    setAgentic((current) => ({ ...current, [key]: value }));
   };
 
   const handleFrame = (frame: TraceFrame) => {
@@ -114,12 +131,24 @@ export default function DebugPage() {
       return;
     }
     if (frame.type === "stage") {
-      setStageData((current) => mergeStageData(current, frame));
       const key = stageKeyOf(frame);
-      if (!key) return;
-      setDoneKeys((current) =>
-        current.includes(key) ? current : [...current, key],
+      // 新一轮会把上一轮点亮的节点清掉重新跑。不清的话第二轮开始时
+      // 全部节点已经是「已完成」，看起来像是重试根本没有发生。
+      const isNewAttempt = frame.attempt > attemptRef.current;
+      if (isNewAttempt) {
+        attemptRef.current = frame.attempt;
+        setAttempt(frame.attempt);
+        setMetrics({ question: { metric: `top_k ${topK}` } });
+        setStageData({ recall: {} });
+      }
+      setStageData((current) =>
+        mergeStageData(isNewAttempt ? { recall: {} } : current, frame),
       );
+      if (!key) return;
+      setDoneKeys((current) => {
+        const base: NodeKey[] = isNewAttempt ? ["question"] : current;
+        return base.includes(key) ? base : [...base, key];
+      });
       setMetrics((current) => ({
         ...current,
         [key]: { metric: metricOf(frame), elapsedMs: frame.elapsed_ms },
@@ -148,6 +177,8 @@ export default function DebugPage() {
         elapsedMs: frame.elapsed_ms,
         contextCount: frame.context_count,
         fingerprint: current?.fingerprint ?? "",
+        attempts: frame.attempts,
+        qualityScore: frame.quality_score,
       }));
       return;
     }
@@ -163,6 +194,8 @@ export default function DebugPage() {
     setFailed(false);
     // 问题在点击那一刻就已确定，直接标记完成，让路线从第一个节点就点亮。
     setDoneKeys(["question"]);
+    attemptRef.current = 1;
+    setAttempt(1);
     setStageData({ recall: {} });
     setAnswerText("");
     setAnswer(null);
@@ -171,7 +204,7 @@ export default function DebugPage() {
     setRunning(true);
     try {
       await streamRetrieveTrace(
-        { query: query.trim(), topK, ablation: switches, generate },
+        { query: query.trim(), topK, ablation: switches, agentic, generate },
         handleFrame,
         controller.signal,
       );
@@ -200,8 +233,9 @@ export default function DebugPage() {
         doneKeys,
         metrics,
         activeKey,
+        attempt,
       }),
-    [switches, generate, query, running, failed, doneKeys, metrics, activeKey],
+    [switches, generate, query, running, failed, doneKeys, metrics, activeKey, attempt],
   );
 
   // 顶部一句话说明「现在走到哪一步」，配合画布上点亮的路线快速定位进度。
@@ -220,6 +254,10 @@ export default function DebugPage() {
       : stageDone
         ? "已完成"
         : "尚未执行";
+  // 自修正开启时把轮次放在顶部：成败往往取决于「第几轮才通过」，
+  // 只看最终答案无法判断成本花在哪里。
+  const roundLabel =
+    switches.enable_self_correction && stageDone ? `第 ${attempt} 轮` : "";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -291,32 +329,68 @@ export default function DebugPage() {
           </CardHeader>
           <CardContent className="p-5 pt-0">
             <div className="divide-y divide-border">
-              {(Object.keys(ABLATION_LABELS) as Array<keyof AblationSwitches>).map(
-                (key) => {
-                  const locked = STAGE_LOCKED.includes(key);
-                  return (
-                    <div
-                      key={key}
-                      className={cn(
-                        "flex items-center justify-between gap-3 py-2.5 text-sm",
-                        locked && "opacity-45",
-                      )}
-                    >
-                      <span>{ABLATION_LABELS[key]}</span>
-                      <Switch
-                        checked={switches[key]}
-                        disabled={locked}
-                        label={ABLATION_LABELS[key]}
-                        onCheckedChange={() => toggle(key)}
-                      />
-                    </div>
-                  );
-                },
-              )}
+              {(Object.keys(ABLATION_LABELS) as Array<keyof AblationSwitches>).map((key) => (
+                <div
+                  key={key}
+                  className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                >
+                  <span>{ABLATION_LABELS[key]}</span>
+                  <Switch
+                    checked={switches[key]}
+                    label={ABLATION_LABELS[key]}
+                    onCheckedChange={() => toggle(key)}
+                  />
+                </div>
+              ))}
             </div>
             <p className="pt-3 text-xs leading-5 text-muted-foreground">
-              关闭的模块不会出现在画布上，连线自动跳过。开启「查询改写」或「HyDE」会调用
-              LLM，产生少量费用。
+              关闭的模块不会出现在画布上，连线自动跳过。开启「查询改写」「HyDE」或
+              「自修正」会调用 LLM，产生少量费用。
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="mt-4">
+          <CardHeader className="p-5">
+            <CardTitle className="flex items-center gap-2 text-sm font-medium">
+              <SlidersHorizontal className="size-4" />
+              自修正参数
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-5 pt-0">
+            <div className="space-y-3">
+              {AGENTIC_FIELDS.map((field) => (
+                <label
+                  key={field.key}
+                  className="flex items-center justify-between gap-3 text-sm"
+                  title={field.hint}
+                >
+                  <span
+                    className={cn(
+                      "text-muted-foreground",
+                      !switches.enable_self_correction && "opacity-45",
+                    )}
+                  >
+                    {field.label}
+                  </span>
+                  <Input
+                    type="number"
+                    min={field.min}
+                    max={field.max}
+                    step={field.step}
+                    value={agentic[field.key]}
+                    disabled={!switches.enable_self_correction}
+                    onChange={(event) =>
+                      updateAgentic(field.key, Number(event.target.value))
+                    }
+                    className="w-24"
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="pt-3 text-xs leading-5 text-muted-foreground">
+              只有开启「自修正」时生效。参数会随请求下发并计入配置指纹，
+              两次实验只要参数不同，报告指纹就不同。
             </p>
           </CardContent>
         </Card>
@@ -340,6 +414,7 @@ export default function DebugPage() {
             />
             {progressLabel}
           </span>
+          {roundLabel && <Badge variant="secondary">{roundLabel}</Badge>}
           {summary && (
             <span className="ml-auto flex flex-wrap items-center gap-2">
               {summary.elapsedMs > 0 && (
@@ -350,6 +425,15 @@ export default function DebugPage() {
               {summary.contextCount > 0 && (
                 <Badge variant="outline">{summary.contextCount} 条上下文</Badge>
               )}
+              {switches.enable_self_correction && summary.attempts !== undefined && (
+                <Badge variant="outline">共 {summary.attempts} 轮</Badge>
+              )}
+              {switches.enable_self_correction &&
+                summary.qualityScore !== undefined && (
+                  <Badge variant="outline">
+                    质量分 {summary.qualityScore.toFixed(2)}
+                  </Badge>
+                )}
               {summary.fingerprint && <span>指纹 {summary.fingerprint}</span>}
             </span>
           )}
@@ -374,6 +458,7 @@ export default function DebugPage() {
               question={query}
               topK={topK}
               switches={switches}
+              agentic={agentic}
               stageData={stageData}
               answerText={answerText}
               answer={answer}
@@ -423,6 +508,10 @@ function metricOf(frame: StageFrame): string {
       return `${frame.payload.chunks.length} 条上下文`;
     case "graph":
       return `${frame.payload.paths.length} 条关系链`;
+    case "evaluate":
+      return `${frame.payload.score.toFixed(2)} · ${
+        frame.payload.passed ? "通过" : "未通过"
+      }`;
   }
 }
 
@@ -443,5 +532,7 @@ function mergeStageData(current: StageData, frame: StageFrame): StageData {
       return { ...current, context: frame.payload };
     case "graph":
       return { ...current, graph: frame.payload };
+    case "evaluate":
+      return { ...current, evaluate: frame.payload };
   }
 }

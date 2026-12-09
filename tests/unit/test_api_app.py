@@ -186,7 +186,9 @@ class FakeContainer:
         self.pipeline = FakePipeline()
         self.closed = False
 
-    def build_rag_pipeline(self, ablation=None, *, top_k: int | None = None):
+    def build_rag_pipeline(
+        self, ablation=None, *, top_k: int | None = None, agentic=None
+    ):
         return self.pipeline
 
     def close(self) -> None:

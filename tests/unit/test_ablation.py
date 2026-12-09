@@ -7,7 +7,8 @@
 
 import pytest
 
-from shopkeeper_brain.core.ablation import AblationConfig
+from shopkeeper_brain.core.ablation import AblationConfig, config_fingerprint
+from shopkeeper_brain.core.agentic import AgenticConfig
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.exceptions import ConfigError
 
@@ -85,19 +86,44 @@ def test_with_overrides_rejects_unknown_alias() -> None:
 
 def test_fingerprint_is_stable_for_same_config() -> None:
     """相同配置必须得到相同指纹，否则评测报告无法据此比对。"""
-    assert AblationConfig().fingerprint() == AblationConfig().fingerprint()
+    base = AblationConfig()
+    agentic = AgenticConfig()
+    assert config_fingerprint(base, agentic) == config_fingerprint(base, agentic)
 
 
 def test_fingerprint_changes_when_any_switch_changes() -> None:
     """任一开关变化都必须改变指纹，否则无法区分两次实验的配置。"""
     base = AblationConfig()
     changed = base.with_overrides(disable=("rerank",))
-    assert base.fingerprint() != changed.fingerprint()
+    agentic = AgenticConfig()
+    assert config_fingerprint(base, agentic) != config_fingerprint(changed, agentic)
+
+
+def test_fingerprint_changes_when_agentic_params_change() -> None:
+    """自修正参数变化也必须改变指纹。
+
+    max_retry 从 2 改成 1 时 Recall 可能一分不差，但成本与延迟会变；
+    指纹若不覆盖参数，两份报告会被误判为「同一配置」。
+    """
+    base = AblationConfig()
+    agentic = AgenticConfig()
+    changed = agentic.with_overrides({"max_retry": "1"})
+    assert config_fingerprint(base, agentic) != config_fingerprint(base, changed)
+
+
+def test_agentic_overrides_reject_unknown_and_invalid() -> None:
+    """未知参数名与非数值都必须报配置错误，不能静默忽略。"""
+    with pytest.raises(ConfigError, match="未知的 Agentic 参数"):
+        AgenticConfig().with_overrides({"max_retires": "1"})
+    with pytest.raises(ConfigError, match="需要数值"):
+        AgenticConfig().with_overrides({"max_retry": "两次"})
+    with pytest.raises(ConfigError, match="必须位于"):
+        AgenticConfig().with_overrides({"context_quality_threshold": "1.5"})
 
 
 def test_fingerprint_length() -> None:
     """指纹取 8 位十六进制，足够区分且便于在报告里肉眼比对。"""
-    assert len(AblationConfig().fingerprint()) == 8
+    assert len(config_fingerprint(AblationConfig(), AgenticConfig())) == 8
 
 
 def test_as_dict_covers_every_switch() -> None:

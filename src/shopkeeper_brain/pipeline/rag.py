@@ -31,6 +31,7 @@ from typing import Any
 from langgraph.graph.state import CompiledStateGraph
 
 from shopkeeper_brain.core.ablation import AblationConfig
+from shopkeeper_brain.core.agentic import AgenticConfig
 from shopkeeper_brain.core.answer import Answer
 from shopkeeper_brain.core.enums import AnswerStatus, RecallSource
 from shopkeeper_brain.core.evidence import EvidenceBudget, EvidenceHop, evidence_hops
@@ -160,6 +161,9 @@ class QueryUnderstood:
     applied_rewrite: bool
     applied_hyde: bool
     elapsed_ms: float
+    # 第几轮查询（从 1 开始）。直线路径恒为 1；自修正开启时重试会递增，
+    # 调试页据此把画布重置后重新点亮，否则第二轮会「全部节点已亮」看不出重试。
+    attempt: int = 1
 
 
 @dataclass(frozen=True)
@@ -173,6 +177,7 @@ class RecallCompleted:
     source: RecallSource
     chunks: tuple[RetrievedChunk, ...]
     elapsed_ms: float
+    attempt: int = 1
 
 
 @dataclass(frozen=True)
@@ -187,6 +192,7 @@ class FusionCompleted:
     method: str
     chunks: tuple[RetrievedChunk, ...]
     elapsed_ms: float
+    attempt: int = 1
 
 
 @dataclass(frozen=True)
@@ -201,6 +207,7 @@ class RerankCompleted:
     candidates: int
     applied: bool
     elapsed_ms: float
+    attempt: int = 1
 
 
 @dataclass(frozen=True)
@@ -209,6 +216,7 @@ class ContextsBuilt:
 
     chunks: tuple[RetrievedChunk, ...]
     elapsed_ms: float
+    attempt: int = 1
 
 
 @dataclass(frozen=True)
@@ -217,6 +225,23 @@ class GraphAugmented:
 
     paths: tuple[GraphPath, ...]
     elapsed_ms: float
+    attempt: int = 1
+
+
+@dataclass(frozen=True)
+class ContextEvaluated:
+    """上下文质量闸门的判定结果。
+
+    这是自修正闭环里唯一「决定要不要重试」的阶段，调试页必须能看到
+    「这一轮为什么没通过」：只显示重试次数，使用者无法判断是阈值定得太严，
+    还是检索真的打偏了。
+    """
+
+    score: float
+    passed: bool
+    reasons: tuple[str, ...]
+    elapsed_ms: float
+    attempt: int = 1
 
 
 # 检索调试用的事件联合：阶段事件 + 收尾的完整状态。
@@ -227,6 +252,7 @@ RetrievalTraceEvent = (
     | RerankCompleted
     | ContextsBuilt
     | GraphAugmented
+    | ContextEvaluated
     | RetrievalCompleted
 )
 
@@ -272,12 +298,7 @@ class RAGPipeline:
         context_top_k: int = 5,
         tenant_id: str = "default",
         evidence_budget: EvidenceBudget | None = None,
-        max_retry: int = 2,
-        context_quality_threshold: float = 0.6,
-        context_quality_min_strength: float = 0.35,
-        context_quality_min_coverage: float = 0.3,
-        grounding_min_overlap: float = 0.3,
-        history_turns: int = 3,
+        agentic: AgenticConfig | None = None,
     ) -> None:
         """初始化。
 
@@ -305,12 +326,10 @@ class RAGPipeline:
             context_top_k: 送进 Prompt 的切片数量上限。
             tenant_id: 租户 ID。
             evidence_budget: 多跳策略的候选预算。省略时保持原流水线。
-            max_retry: 自修正的最大重试次数。0 表示不重试（首轮不合格即拒答）。
-            context_quality_threshold: 上下文质量综合分阈值。
-            context_quality_min_strength: 精排首条分数下限。
-            context_quality_min_coverage: 查询词项覆盖率下限。
-            grounding_min_overlap: 答案与上下文的最低重合度，低于它只记告警。
-            history_turns: 多轮对话保留的轮数（Checkpointer 生效时使用）。
+            agentic: 自修正参数快照（重试次数、质量阈值、记忆轮数等）。
+                省略时使用 `AgenticConfig()` 的默认值，行为与阶段 5 一致。
+                作为一个整体注入而不是逐字段传参：这些数值共同决定「环」
+                的成本，分开传容易出现「改了阈值但忘了改指纹」。
         """
         self._registry = RetrieverRegistry(retrievers)
         self._graph_retriever = retrievers.get(RecallSource.GRAPH)
@@ -328,13 +347,11 @@ class RAGPipeline:
         self._rerank_output_top_k = rerank_output_top_k
         self._context_top_k = context_top_k
         self._tenant_id = tenant_id
-        self._max_retry = max_retry
-        self._history_turns = history_turns
-        self._grounding_min_overlap = grounding_min_overlap
+        self._agentic = agentic or AgenticConfig()
         self._quality_evaluator = ContextQualityEvaluator(
-            threshold=context_quality_threshold,
-            min_strength=context_quality_min_strength,
-            min_coverage=context_quality_min_coverage,
+            threshold=self._agentic.context_quality_threshold,
+            min_strength=self._agentic.context_quality_min_strength,
+            min_coverage=self._agentic.context_quality_min_coverage,
         )
         # 图按需构建：只在自修正开启时才编译，关闭时完全不碰 orchestration
         # 的运行期对象。这不是性能优化，而是为了「关闭开关后行为与阶段 5
@@ -346,6 +363,11 @@ class RAGPipeline:
     def ablation(self) -> AblationConfig:
         """当前运行的开关快照，评测报告直接取用。"""
         return self._ablation
+
+    @property
+    def agentic(self) -> AgenticConfig:
+        """当前运行的自修正参数快照，与开关一起写入报告指纹。"""
+        return self._agentic
 
     def rewrite(
         self,
@@ -919,9 +941,9 @@ class RAGPipeline:
         graph = build_rag_graph(
             services=self,
             quality=self._quality_evaluator,
-            max_retry=self._max_retry,
-            history_turns=self._history_turns,
-            grounding_min_overlap=self._grounding_min_overlap,
+            max_retry=self._agentic.max_retry,
+            history_turns=self._agentic.history_turns,
+            grounding_min_overlap=self._agentic.grounding_min_overlap,
             answer_enabled=answer_enabled,
             checkpointer=get_checkpointer() if with_memory else None,
         )
@@ -940,9 +962,9 @@ class RAGPipeline:
         return AgentRunContext(
             services=self,
             quality=self._quality_evaluator,
-            history_turns=self._history_turns,
-            max_retry=self._max_retry,
-            grounding_min_overlap=self._grounding_min_overlap,
+            history_turns=self._agentic.history_turns,
+            max_retry=self._agentic.max_retry,
+            grounding_min_overlap=self._agentic.grounding_min_overlap,
         )
 
     def _stream_retrieve_via_graph(
@@ -971,7 +993,7 @@ class RAGPipeline:
             initial_state(
                 question=question,
                 trace_id=trace_id,
-                max_retry=self._max_retry,
+                max_retry=self._agentic.max_retry,
             ),
             {"configurable": {"thread_id": resolve_thread_id("")}},
             context=context,
@@ -1027,6 +1049,9 @@ class RAGPipeline:
         Yields:
             对应的阶段事件；不需要对外暴露的节点不产出。
         """
+        # merged 里已经合并了本节点的更新，因此 attempt 表示「刚刚完成的是第几轮」。
+        # 直线路径不会走到这里，所有事件的 attempt 保持默认 1。
+        attempt = int(merged.get("attempts", 1))
         if node == NODE_REWRITE:
             yield QueryUnderstood(
                 question=question,
@@ -1034,6 +1059,7 @@ class RAGPipeline:
                 applied_rewrite=bool(merged.get("rewrite_applied")),
                 applied_hyde=bool(merged.get("rewrite_hyde_applied")),
                 elapsed_ms=_node_elapsed(payload),
+                attempt=attempt,
             )
         elif node == NODE_RETRIEVE and context.recall is not None:
             for source, elapsed_ms in context.recall.per_source_elapsed:
@@ -1041,6 +1067,7 @@ class RAGPipeline:
                     source=source,
                     chunks=context.recall.results.get(source, ()),
                     elapsed_ms=elapsed_ms,
+                    attempt=attempt,
                 )
         elif node == NODE_FUSE_AND_RERANK and context.rank is not None:
             rank = context.rank
@@ -1048,15 +1075,33 @@ class RAGPipeline:
                 method=rank.method,
                 chunks=rank.fused,
                 elapsed_ms=rank.fusion_ms,
+                attempt=attempt,
             )
             yield RerankCompleted(
                 chunks=rank.ordered,
                 candidates=rank.rerank_candidates,
                 applied=rank.rerank_applied,
                 elapsed_ms=rank.rerank_ms,
+                attempt=attempt,
             )
-            yield ContextsBuilt(chunks=rank.contexts, elapsed_ms=rank.context_ms)
-            yield GraphAugmented(paths=rank.graph_context, elapsed_ms=rank.augment_ms)
+            yield ContextsBuilt(
+                chunks=rank.contexts,
+                elapsed_ms=rank.context_ms,
+                attempt=attempt,
+            )
+            yield GraphAugmented(
+                paths=rank.graph_context,
+                elapsed_ms=rank.augment_ms,
+                attempt=attempt,
+            )
+        elif node == NODE_EVALUATE_CONTEXT:
+            yield ContextEvaluated(
+                score=float(merged.get("quality_score", 0.0)),
+                passed=bool(merged.get("quality_passed")),
+                reasons=tuple(merged.get("quality_reasons") or ()),
+                elapsed_ms=_node_elapsed(payload),
+                attempt=attempt,
+            )
 
     def _stream_answer_via_graph(
         self,
@@ -1090,7 +1135,7 @@ class RAGPipeline:
             initial_state(
                 question=question,
                 trace_id=trace_id,
-                max_retry=self._max_retry,
+                max_retry=self._agentic.max_retry,
             ),
             {"configurable": {"thread_id": resolve_thread_id(thread_id)}},
             context=context,

@@ -25,6 +25,9 @@
         --ids-file data/eval/annotation/v2_scored_ids.txt
     # 阶段 5：矩阵包含 G（D + 图谱召回），需先完成图谱抽取与索引
     uv run python scripts/eval_retrieval.py --matrix
+    # 调自修正参数做消融：只覆盖当前实验需要的值，其余沿用服务端配置
+    uv run python scripts/eval_retrieval.py \
+        --enable self_correction --agentic max_retry=1 context_quality_threshold=0.5
 
 设计要点：
 - **为什么评测不构造 LLM**：检索指标是零成本的，应该每改一处就重跑。
@@ -44,6 +47,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from shopkeeper_brain.config.settings import Settings, get_settings
+from shopkeeper_brain.core.ablation import config_fingerprint
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.embedding.factory import get_embedder
 from shopkeeper_brain.evaluation.dataset import (
@@ -215,6 +219,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="临时关闭消融开关，如 --disable dense",
     )
     parser.add_argument(
+        "--agentic",
+        nargs="*",
+        default=[],
+        metavar="KEY=VALUE",
+        help=(
+            "临时覆盖 Agentic 参数（重试次数、质量阈值等），如 "
+            "--agentic max_retry=1 context_quality_threshold=0.5。"
+            "可用参数见 core/agentic.py"
+        ),
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=None,
@@ -248,11 +263,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def parse_agentic_overrides(pairs: list[str]) -> dict[str, str]:
+    """把 `KEY=VALUE` 形式的命令行参数解析成覆盖字典。
+
+    非法字段名与非数值由 `AgenticConfig.with_overrides` 统一校验，
+    这里只负责拆分 —— 校验规则只有一处，脚本与 API 不会各写一套。
+    """
+    overrides: dict[str, str] = {}
+    for item in pairs:
+        key, separator, value = item.partition("=")
+        if not separator or not key.strip():
+            raise SystemExit(f"--agentic 需要 KEY=VALUE 形式，收到 {item!r}")
+        overrides[key.strip()] = value.strip()
+    return overrides
+
+
 def build_pipeline(
     *,
     top_k: int,
     enable: tuple[str, ...],
     disable: tuple[str, ...],
+    agentic_overrides: dict[str, str] | None = None,
 ) -> RAGPipeline:
     """装配只含检索能力的流水线。"""
     settings = get_settings()
@@ -261,6 +292,7 @@ def build_pipeline(
         enable=enable,
         disable=disable,
     )
+    agentic = settings.to_agentic_config().with_overrides(agentic_overrides or {})
     embedder = get_embedder(settings)
     store = get_vector_store(settings)
     graph_store = get_graph_store(settings)
@@ -289,12 +321,7 @@ def build_pipeline(
         context_top_k=settings.rerank_top_k,
         tenant_id=settings.default_tenant_id,
         evidence_budget=settings.evidence_budget,
-        max_retry=settings.max_retry,
-        context_quality_threshold=settings.context_quality_threshold,
-        context_quality_min_strength=settings.context_quality_min_strength,
-        context_quality_min_coverage=settings.context_quality_min_coverage,
-        grounding_min_overlap=settings.grounding_min_overlap,
-        history_turns=settings.agent_history_turns,
+        agentic=agentic,
     )
 
 
@@ -524,6 +551,7 @@ def run_matrix(
         ids_file=args.ids_file,
     )
     annotation_gaps = build_annotation_gaps(selected)
+    agentic_overrides = parse_agentic_overrides(args.agentic)
 
     if not args.no_warmup:
         # 只预热模型加载，不跑 LLM。若用 E/F 组预热，会额外消耗一次改写调用，
@@ -540,6 +568,7 @@ def run_matrix(
                 "graph",
                 "self_correction",
             ),
+            agentic_overrides=agentic_overrides,
         )
         warmup.retrieve("预热查询")
 
@@ -559,12 +588,14 @@ def run_matrix(
             top_k=args.top_k,
             enable=tuple(group["enable"]),  # type: ignore[arg-type]
             disable=tuple(group["disable"]) + evidence_switches,  # type: ignore[arg-type]
+            agentic_overrides=agentic_overrides,
         )
         outcomes = run_evaluation(pipeline, selected, top_k=args.top_k)
         report = build_report(
             eval_set_path=eval_path,
             split=args.split,
             ablation=pipeline.ablation,
+            agentic=pipeline.agentic,
             outcomes=outcomes,
             top_k=args.top_k,
             annotation_gaps=annotation_gaps,
@@ -628,6 +659,9 @@ def write_matrix_summary(
                 "baseline": record.get("baseline"),
                 "report_path": str(record["path"]),
                 "ablation_config": report["ablation_config"],
+                # 参数快照必须和开关一起留在汇总里：只看开关无法判断
+                # 两组 H 的自修正强度是否相同。
+                "agentic_config": report.get("agentic_config", {}),
                 "config_fingerprint": report["config_fingerprint"],
                 "metrics": overall,
                 "by_dimension": metrics["by_dimension"],
@@ -848,6 +882,7 @@ def main(argv: list[str] | None = None) -> int:
         top_k=args.top_k,
         enable=tuple(args.enable),
         disable=tuple(args.disable),
+        agentic_overrides=parse_agentic_overrides(args.agentic),
     )
     if not args.no_warmup:
         # 预热只承担一次模型加载，不进入任何指标。
@@ -858,6 +893,7 @@ def main(argv: list[str] | None = None) -> int:
         eval_set_path=eval_path,
         split=args.split,
         ablation=pipeline.ablation,
+        agentic=pipeline.agentic,
         outcomes=outcomes,
         top_k=args.top_k,
         annotation_gaps=build_annotation_gaps(selected),
@@ -868,8 +904,8 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     output = args.output or (
-        settings.eval_report_dir
-        / f"retrieval_{args.split}_{pipeline.ablation.fingerprint()}.json"
+        settings.eval_report_dir / f"retrieval_{args.split}_"
+        f"{config_fingerprint(pipeline.ablation, pipeline.agentic)}.json"
     )
     write_report(output, report)
 
@@ -877,6 +913,7 @@ def main(argv: list[str] | None = None) -> int:
     print(format_console_table(report))
     print(f"\n报告已写入：{output}")
     print(f"开关快照：{report['ablation_config']}")
+    print(f"Agentic 参数：{report['agentic_config']}")
     return 0
 
 

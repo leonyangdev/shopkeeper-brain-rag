@@ -19,6 +19,7 @@ import hashlib
 import json
 from dataclasses import dataclass, replace
 
+from shopkeeper_brain.core.agentic import AgenticConfig
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.exceptions import ConfigError
 
@@ -153,18 +154,6 @@ class AblationConfig:
             updates[self._resolve_alias(alias)] = False
         return replace(self, **updates)
 
-    def fingerprint(self) -> str:
-        """配置指纹，取 SHA-256 前 8 位。
-
-        写入评测报告，用于快速判断两次实验的配置是否相同。
-        比逐字段比对更适合作为报告里的稳定标识。
-        """
-        payload = json.dumps(
-            {field: getattr(self, field) for field in sorted(SWITCH_ALIASES.values())},
-            sort_keys=True,
-        )
-        return hashlib.sha256(payload.encode()).hexdigest()[:8]
-
     def as_dict(self) -> dict[str, bool]:
         """导出为字典，用于写进评测报告的开关快照。"""
         return {
@@ -186,3 +175,25 @@ class AblationConfig:
             return alias
         valid = ", ".join(sorted(SWITCH_ALIASES))
         raise ConfigError(f"未知的消融开关: {alias}。可用短名: {valid}")
+
+
+def config_fingerprint(ablation: AblationConfig, agentic: AgenticConfig) -> str:
+    """一次运行的完整配置指纹：消融开关 + Agentic 参数。
+
+    为什么必须合并成一个函数而不是各算各的：开关与参数都会改变结果。
+    若只对开关取指纹，`max_retry=1` 与 `max_retry=2` 会得到同一个指纹，
+    两份报告看起来「配置相同」，实际成本与延迟差一倍 —— 那样的报告
+    无法用于归因，而本项目做消融的全部价值就在归因。
+
+    Args:
+        ablation: 本次运行的开关快照。
+        agentic: 本次运行的自修正参数。
+
+    Returns:
+        SHA-256 前 8 位，写入报告与日志。
+    """
+    payload = json.dumps(
+        {"ablation": ablation.as_dict(), "agentic": agentic.as_dict()},
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:8]

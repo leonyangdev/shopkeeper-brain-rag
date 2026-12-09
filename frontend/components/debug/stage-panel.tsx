@@ -7,8 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type {
   AblationSwitches,
+  AgenticParams,
   AnswerPayload,
   ContextStagePayload,
+  EvaluateStagePayload,
   FusionStagePayload,
   GraphStagePayload,
   QueryStagePayload,
@@ -16,7 +18,7 @@ import type {
   RerankStagePayload,
   RetrievedChunk,
 } from "@/lib/types";
-import { ABLATION_LABELS } from "@/lib/types";
+import { ABLATION_LABELS, AGENTIC_FIELDS } from "@/lib/types";
 
 /** 各阶段收到的数据。字段缺失表示该阶段还没跑完或被关闭。 */
 export interface StageData {
@@ -26,6 +28,7 @@ export interface StageData {
   rerank?: RerankStagePayload;
   context?: ContextStagePayload;
   graph?: GraphStagePayload;
+  evaluate?: EvaluateStagePayload;
 }
 
 const FUSION_METHOD_LABEL: Record<FusionStagePayload["method"], string> = {
@@ -57,6 +60,7 @@ export function StagePanel({
   question,
   topK,
   switches,
+  agentic,
   stageData,
   answerText,
   answer,
@@ -66,6 +70,7 @@ export function StagePanel({
   question: string;
   topK: number;
   switches: AblationSwitches;
+  agentic: AgenticParams;
   stageData: StageData;
   answerText: string;
   answer: AnswerPayload | null;
@@ -87,7 +92,12 @@ export function StagePanel({
 
       <div className="scrollbar-thin min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {nodeKey === "question" && (
-          <QuestionDetail question={question} topK={topK} switches={switches} />
+          <QuestionDetail
+            question={question}
+            topK={topK}
+            switches={switches}
+            agentic={agentic}
+          />
         )}
         {nodeKey === "query" && <QueryDetail payload={stageData.query} />}
         {(nodeKey === "dense" ||
@@ -116,6 +126,7 @@ export function StagePanel({
         {nodeKey === "graph" && (
           <PathList paths={stageData.graph?.paths ?? []} />
         )}
+        {nodeKey === "evaluate" && <EvaluateDetail payload={stageData.evaluate} />}
         {nodeKey === "generation" && (
           <GenerationDetail answerText={answerText} answer={answer} />
         )}
@@ -128,10 +139,12 @@ function QuestionDetail({
   question,
   topK,
   switches,
+  agentic,
 }: {
   question: string;
   topK: number;
   switches: AblationSwitches;
+  agentic: AgenticParams;
 }) {
   return (
     <>
@@ -160,6 +173,21 @@ function QuestionDetail({
           )}
         </ul>
       </Section>
+      {switches.enable_self_correction && (
+        <Section title="自修正参数">
+          <ul className="space-y-1">
+            {AGENTIC_FIELDS.map((field) => (
+              <li
+                key={field.key}
+                className="flex items-center justify-between text-sm"
+              >
+                <span className="text-muted-foreground">{field.label}</span>
+                <span className="tabular-nums">{agentic[field.key]}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
     </>
   );
 }
@@ -211,6 +239,34 @@ function RerankDetail({ payload }: { payload?: RerankStagePayload }) {
         </p>
       </Section>
       <ChunkList chunks={payload.chunks} emptyText="精排没有候选。" showSource />
+    </>
+  );
+}
+
+function EvaluateDetail({ payload }: { payload?: EvaluateStagePayload }) {
+  if (!payload) return <Empty text="质量闸门还没有产出数据。" />;
+  return (
+    <>
+      <Section title="判定">
+        <p className="text-sm text-muted-foreground">
+          综合分 {payload.score.toFixed(2)} ·{" "}
+          {payload.passed ? "通过，继续生成" : "未通过，回到查询理解重试"}
+        </p>
+      </Section>
+      {payload.reasons.length > 0 && (
+        <Section title="不达标原因">
+          <ul className="space-y-1">
+            {payload.reasons.map((reason) => (
+              <li
+                key={reason}
+                className="rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs leading-6"
+              >
+                {reason}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
     </>
   );
 }

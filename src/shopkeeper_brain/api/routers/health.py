@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends
 
 from shopkeeper_brain.api.deps import ApiContainer, get_container
 from shopkeeper_brain.api.schemas import HealthComponent, HealthData
+from shopkeeper_brain.core.ablation import config_fingerprint
 from shopkeeper_brain.utils.logging import get_logger, get_trace_id
 from shopkeeper_brain.utils.model_cache import find_local_snapshot
 
@@ -129,10 +130,13 @@ def health(container: ApiContainer = Depends(get_container)) -> HealthData:
     ):
         overall = "degraded"
 
+    ablation = settings.to_ablation_config()
+    agentic = settings.to_agentic_config()
     return HealthData(
         status=overall,
         components=components,
-        ablation=settings.to_ablation_config().as_dict(),
-        config_fingerprint=settings.to_ablation_config().fingerprint(),
+        ablation=ablation.as_dict(),
+        agentic=agentic.as_dict(),
+        config_fingerprint=config_fingerprint(ablation, agentic),
         trace_id=get_trace_id(),
     )

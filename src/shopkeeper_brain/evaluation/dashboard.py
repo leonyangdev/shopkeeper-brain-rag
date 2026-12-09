@@ -306,6 +306,8 @@ def _to_step(item: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
         },
         "by_dimension": by_dimension,
         "ablation": report.get("ablation_config") or {},
+        # 旧报告没有 agentic_config，回空字典让前端隐藏这一节。
+        "agentic": report.get("agentic_config") or {},
         "pipeline": {
             "parser": pipeline.get("parser_strategy") or "pymupdf",
             "chunk_strategy": pipeline.get("chunk_strategy") or "recursive",

@@ -73,6 +73,28 @@ class AblationOverrides(BaseModel):
         }
 
 
+class AgenticOverrides(BaseModel):
+    """自修正参数覆盖。
+
+    与 `AblationOverrides` 一样，字段默认 `None` 表示「沿用服务端配置」。
+    这些是数值而不是布尔开关，因此单独建模：混进消融开关会让开关快照的
+    类型变脏，前端也没法直接渲染成 Switch。
+    """
+
+    max_retry: int | None = Field(default=None, ge=0)
+    context_quality_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    context_quality_min_strength: float | None = Field(default=None, ge=0.0, le=1.0)
+    context_quality_min_coverage: float | None = Field(default=None, ge=0.0, le=1.0)
+    grounding_min_overlap: float | None = Field(default=None, ge=0.0, le=1.0)
+    history_turns: int | None = Field(default=None, ge=0)
+
+    def updates(self) -> dict[str, int | float]:
+        """只返回被显式设置的参数。"""
+        return {
+            key: value for key, value in self.model_dump().items() if value is not None
+        }
+
+
 class HealthComponent(BaseModel):
     """单个依赖组件的健康状态。"""
 
@@ -92,6 +114,8 @@ class HealthData(BaseModel):
     # 当前服务端开关快照。调试页用它初始化开关，而不是在前端硬编码默认值 ——
     # 否则 `.env` 改了开关，调试页显示的仍是旧状态。
     ablation: dict[str, bool] = Field(default_factory=dict)
+    # 自修正参数的默认快照，与开关一起给调试页做初始值。
+    agentic: dict[str, float] = Field(default_factory=dict)
     config_fingerprint: str = ""
     trace_id: str = ""
 
@@ -278,6 +302,8 @@ class MetricStep(BaseModel):
     self_correction: SelfCorrectionStats = SelfCorrectionStats()
     by_dimension: dict[str, DimensionMetrics]
     ablation: dict[str, bool]
+    # 自修正参数快照。旧报告没有这一节，默认空字典，前端据此隐藏。
+    agentic: dict[str, float] = Field(default_factory=dict)
     pipeline: PipelineSnapshot
     annotation_gaps: list[dict[str, Any]]
 
@@ -346,6 +372,7 @@ class ChatRequest(BaseModel):
         description="兼容 curl 的简化字段；与 messages 同时存在时优先使用它",
     )
     ablation: AblationOverrides | None = None
+    agentic: AgenticOverrides | None = None
     thread_id: str | None = Field(
         default=None,
         description=(
@@ -390,6 +417,7 @@ class RetrieveRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     top_k: int = Field(default=20, ge=1, le=100)
     ablation: AblationOverrides | None = None
+    agentic: AgenticOverrides | None = None
 
 
 class RetrieveStreamRequest(RetrieveRequest):
@@ -413,6 +441,7 @@ class RetrieveData(BaseModel):
     question: str
     retrieval_query: str
     ablation: dict[str, bool]
+    agentic: dict[str, float] = Field(default_factory=dict)
     config_fingerprint: str
     elapsed_ms: float
     recall: dict[str, list[RetrievedChunkData]]

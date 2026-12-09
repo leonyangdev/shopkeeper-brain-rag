@@ -17,7 +17,12 @@ from time import perf_counter
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from shopkeeper_brain.api.deps import ApiContainer, get_container, resolve_ablation
+from shopkeeper_brain.api.deps import (
+    ApiContainer,
+    get_container,
+    resolve_ablation,
+    resolve_agentic,
+)
 from shopkeeper_brain.api.errors import ok
 from shopkeeper_brain.api.schemas import (
     ApiResponse,
@@ -28,6 +33,7 @@ from shopkeeper_brain.api.schemas import (
 )
 from shopkeeper_brain.api.serializers import chunk_to_data
 from shopkeeper_brain.api.stream.trace import retrieval_trace_stream
+from shopkeeper_brain.core.ablation import config_fingerprint
 from shopkeeper_brain.utils.logging import get_logger, get_trace_id
 
 logger = get_logger(__name__)
@@ -65,7 +71,10 @@ def retrieve(
 ) -> dict:
     """执行检索并返回全过程。"""
     ablation = resolve_ablation(container.settings, payload.ablation)
-    pipeline = container.build_rag_pipeline(ablation, top_k=payload.top_k)
+    agentic = resolve_agentic(container.settings, payload.agentic)
+    pipeline = container.build_rag_pipeline(
+        ablation, top_k=payload.top_k, agentic=agentic
+    )
     started = perf_counter()
     state = pipeline.retrieve(payload.query)
     elapsed_ms = (perf_counter() - started) * 1000
@@ -75,7 +84,8 @@ def retrieve(
         question=state.question,
         retrieval_query=state.retrieval_query,
         ablation=ablation.as_dict(),
-        config_fingerprint=ablation.fingerprint(),
+        agentic=agentic.as_dict(),
+        config_fingerprint=config_fingerprint(ablation, agentic),
         elapsed_ms=round(elapsed_ms, 1),
         recall={
             str(source): [chunk_to_data(chunk) for chunk in chunks]
@@ -117,13 +127,17 @@ async def retrieve_stream(
 ) -> StreamingResponse:
     """执行检索并按阶段流式返回事件。"""
     ablation = resolve_ablation(container.settings, payload.ablation)
-    pipeline = container.build_rag_pipeline(ablation, top_k=payload.top_k)
+    agentic = resolve_agentic(container.settings, payload.agentic)
+    pipeline = container.build_rag_pipeline(
+        ablation, top_k=payload.top_k, agentic=agentic
+    )
+    fingerprint = config_fingerprint(ablation, agentic)
     trace_id = get_trace_id()
     logger.info(
         "检索调试流式开始",
         question_length=len(payload.query),
         generate=payload.generate,
-        config_fingerprint=ablation.fingerprint(),
+        config_fingerprint=fingerprint,
         trace_id=trace_id,
     )
     events = pipeline.stream_trace(
@@ -136,7 +150,8 @@ async def retrieve_stream(
             events,
             trace_id=trace_id,
             ablation=ablation.as_dict(),
-            config_fingerprint=ablation.fingerprint(),
+            agentic=agentic.as_dict(),
+            config_fingerprint=fingerprint,
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,

@@ -13,6 +13,7 @@ from collections.abc import Iterator, Sequence
 import pytest
 
 from shopkeeper_brain.core.ablation import AblationConfig
+from shopkeeper_brain.core.agentic import AgenticConfig
 from shopkeeper_brain.core.answer import Answer
 from shopkeeper_brain.core.chunk import ChunkMetadata
 from shopkeeper_brain.core.enums import AnswerStatus, RecallSource
@@ -432,9 +433,11 @@ def _build_pipeline(
         query_rewriter=rewriter,
         top_k_by_source={RecallSource.DENSE: 1},
         context_top_k=1,
-        max_retry=max_retry,
-        context_quality_threshold=0.6,
-        context_quality_min_coverage=0.3,
+        agentic=AgenticConfig(
+            max_retry=max_retry,
+            context_quality_threshold=0.6,
+            context_quality_min_coverage=0.3,
+        ),
     )
     return pipeline, rewriter, generator, retriever
 
@@ -506,8 +509,7 @@ def test_self_correction_answers_when_context_recovers() -> None:
         query_rewriter=rewriter,
         top_k_by_source={RecallSource.DENSE: 1},
         context_top_k=1,
-        max_retry=2,
-        context_quality_min_coverage=0.3,
+        agentic=AgenticConfig(max_retry=2, context_quality_min_coverage=0.3),
     )
     state = pipeline.ask("G540 内存怎么装", trace_id="t-1")
 

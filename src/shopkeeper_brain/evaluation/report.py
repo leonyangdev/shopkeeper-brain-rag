@@ -20,7 +20,8 @@ import math
 from datetime import UTC, datetime
 from pathlib import Path
 
-from shopkeeper_brain.core.ablation import AblationConfig
+from shopkeeper_brain.core.ablation import AblationConfig, config_fingerprint
+from shopkeeper_brain.core.agentic import AgenticConfig
 from shopkeeper_brain.evaluation.dataset import EXPECTED_DIMENSION_DISTRIBUTION
 from shopkeeper_brain.evaluation.retrieval_metrics import (
     QueryOutcome,
@@ -61,6 +62,7 @@ def build_report(
     eval_set_path: Path,
     split: str,
     ablation: AblationConfig,
+    agentic: AgenticConfig,
     outcomes: list[QueryOutcome],
     top_k: int,
     annotation_gaps: list[dict[str, str]] | None = None,
@@ -72,6 +74,8 @@ def build_report(
         eval_set_path: 评测集路径，写入报告便于追溯题目版本。
         split: 本次跑的划分（`all` / `dev` / `test`）。
         ablation: 本次运行的开关快照。
+        agentic: 本次运行的自修正参数。重试次数与阈值会改变成本与指标，
+            必须与开关一起写进快照与指纹。
         outcomes: 各题检索结果。
         top_k: 召回深度。
         annotation_gaps: 有证据但索引未覆盖、因此未计分的题目。
@@ -115,7 +119,8 @@ def build_report(
         "annotation_gaps": annotation_gaps or [],
         "dimension_counts": dimension_counts,
         "ablation_config": ablation.as_dict(),
-        "config_fingerprint": ablation.fingerprint(),
+        "agentic_config": agentic.as_dict(),
+        "config_fingerprint": config_fingerprint(ablation, agentic),
         "pipeline_config": pipeline_config or {},
         "metrics": {
             "overall": overall.as_dict(),

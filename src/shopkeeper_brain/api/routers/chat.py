@@ -17,10 +17,16 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from shopkeeper_brain.api.deps import ApiContainer, get_container, resolve_ablation
+from shopkeeper_brain.api.deps import (
+    ApiContainer,
+    get_container,
+    resolve_ablation,
+    resolve_agentic,
+)
 from shopkeeper_brain.api.errors import ApiError
 from shopkeeper_brain.api.schemas import ChatRequest, ErrorResponse
 from shopkeeper_brain.api.stream.adapter import ui_message_stream
+from shopkeeper_brain.core.ablation import config_fingerprint
 from shopkeeper_brain.utils.logging import get_logger, get_trace_id
 
 logger = get_logger(__name__)
@@ -75,12 +81,13 @@ def chat(
         )
 
     ablation = resolve_ablation(container.settings, payload.ablation)
-    pipeline = container.build_rag_pipeline(ablation)
+    agentic = resolve_agentic(container.settings, payload.agentic)
+    pipeline = container.build_rag_pipeline(ablation, agentic=agentic)
     trace_id = get_trace_id()
     logger.info(
         "问答请求开始",
         question_length=len(question),
-        config_fingerprint=ablation.fingerprint(),
+        config_fingerprint=config_fingerprint(ablation, agentic),
         trace_id=trace_id,
     )
     # 传入的是生成器对象，检索会在适配层的生产者线程中才真正执行，

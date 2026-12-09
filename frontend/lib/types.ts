@@ -29,6 +29,8 @@ export interface HealthData {
   components: Record<string, HealthComponent>;
   config_fingerprint: string;
   ablation: AblationSwitches;
+  /** 自修正参数的默认快照；旧后端可能不返回，按可选处理。 */
+  agentic?: Partial<AgenticParams>;
   trace_id: string;
 }
 
@@ -215,6 +217,8 @@ export interface MetricStep {
   };
   by_dimension: Record<string, DimensionMetrics>;
   ablation: Record<string, boolean>;
+  /** 自修正参数快照；旧报告没有这一节。 */
+  agentic?: Record<string, number>;
   pipeline: PipelineSnapshot;
   annotation_gaps: Array<Record<string, unknown>>;
 }
@@ -271,7 +275,90 @@ export const ABLATION_LABELS: Record<keyof AblationSwitches, string> = {
   enable_graph_recall: "图谱召回",
   enable_fusion: "RRF 融合",
   enable_rerank: "BGE 精排",
-  enable_self_correction: "自修正（阶段 6）",
+  enable_self_correction: "自修正",
+};
+
+/**
+ * 自修正参数。
+ *
+ * 这些值不是开关而是「强度」：同样开启自修正，重试 1 次与 3 次的成本、
+ * 延迟和指标都不一样。调试页必须能直接调它们，否则做不了参数消融。
+ */
+export interface AgenticParams {
+  max_retry: number;
+  context_quality_threshold: number;
+  context_quality_min_strength: number;
+  context_quality_min_coverage: number;
+  grounding_min_overlap: number;
+  history_turns: number;
+}
+
+/** 参数的中文名与输入约束，调试页与说明共用。 */
+export const AGENTIC_FIELDS: Array<{
+  key: keyof AgenticParams;
+  label: string;
+  step: number;
+  min: number;
+  max: number;
+  hint: string;
+}> = [
+  {
+    key: "max_retry",
+    label: "最大重试次数",
+    step: 1,
+    min: 0,
+    max: 5,
+    hint: "0 表示首轮不合格直接拒答",
+  },
+  {
+    key: "context_quality_threshold",
+    label: "质量综合分阈值",
+    step: 0.01,
+    min: 0,
+    max: 1,
+    hint: "低于它触发重试",
+  },
+  {
+    key: "context_quality_min_strength",
+    label: "精排首条下限",
+    step: 0.01,
+    min: 0,
+    max: 1,
+    hint: "首条证据过弱也算不达标",
+  },
+  {
+    key: "context_quality_min_coverage",
+    label: "词项覆盖率下限",
+    step: 0.01,
+    min: 0,
+    max: 1,
+    hint: "型号/术语一点没出现就重试",
+  },
+  {
+    key: "grounding_min_overlap",
+    label: "答案落地重合度",
+    step: 0.01,
+    min: 0,
+    max: 1,
+    hint: "低于它只记告警，不重答",
+  },
+  {
+    key: "history_turns",
+    label: "记忆保留轮数",
+    step: 1,
+    min: 0,
+    max: 10,
+    hint: "多轮对话保留最近几轮",
+  },
+];
+
+export const DEFAULT_AGENTIC: AgenticParams = {
+  max_retry: 2,
+  context_quality_threshold: 0.6,
+  context_quality_min_strength: 0.35,
+  context_quality_min_coverage: 0.3,
+  grounding_min_overlap: 0.3,
+  history_turns: 3,
 };
 
 export const DEFAULT_ABLATION: AblationSwitches = {
@@ -312,7 +399,14 @@ export type ChatPart =
   | { type: "data-retrieval-trace"; data: RetrievalTrace };
 
 /** 检索调试的阶段名。与后端 SSE 帧的 `stage` 字段一一对应。 */
-export type StageName = "query" | "recall" | "fusion" | "rerank" | "context" | "graph";
+export type StageName =
+  | "query"
+  | "recall"
+  | "fusion"
+  | "rerank"
+  | "context"
+  | "graph"
+  | "evaluate";
 
 export interface QueryStagePayload {
   question: string;
@@ -345,6 +439,13 @@ export interface GraphStagePayload {
   paths: string[];
 }
 
+/** 上下文质量闸门的判定结果。只在本轮走了自修正图时出现。 */
+export interface EvaluateStagePayload {
+  score: number;
+  passed: boolean;
+  reasons: string[];
+}
+
 export interface AnswerPayload {
   text: string;
   status: string;
@@ -355,44 +456,39 @@ export interface AnswerPayload {
 }
 
 /**
- * 检索调试流式接口的帧。
+ * 阶段帧。
  *
- * 手写联合类型而不是 `any`：帧的 `type` 与 `stage` 是画布点亮的唯一依据，
- * 后端改字段时 `npm run typecheck` 会直接报错，而不是等画布不亮才发现。
+ * `attempt` 是第几轮查询（从 1 开始）。自修正开启时同一条链路会重复推送，
+ * 画布据此判断「是新的一轮，需要重置后再点亮」。
  */
+export type StageFrame =
+  | { stage: "query"; elapsed_ms: number; attempt: number; payload: QueryStagePayload }
+  | { stage: "recall"; elapsed_ms: number; attempt: number; payload: RecallStagePayload }
+  | { stage: "fusion"; elapsed_ms: number; attempt: number; payload: FusionStagePayload }
+  | { stage: "rerank"; elapsed_ms: number; attempt: number; payload: RerankStagePayload }
+  | {
+      stage: "context";
+      elapsed_ms: number;
+      attempt: number;
+      payload: ContextStagePayload;
+    }
+  | { stage: "graph"; elapsed_ms: number; attempt: number; payload: GraphStagePayload }
+  | {
+      stage: "evaluate";
+      elapsed_ms: number;
+      attempt: number;
+      payload: EvaluateStagePayload;
+    };
+
 export type TraceFrame =
   | {
       type: "start";
       trace_id: string;
       ablation: AblationSwitches;
+      agentic?: Partial<AgenticParams>;
       config_fingerprint: string;
     }
-  | { type: "stage"; stage: "query"; elapsed_ms: number; payload: QueryStagePayload }
-  | {
-      type: "stage";
-      stage: "recall";
-      elapsed_ms: number;
-      payload: RecallStagePayload;
-    }
-  | {
-      type: "stage";
-      stage: "fusion";
-      elapsed_ms: number;
-      payload: FusionStagePayload;
-    }
-  | {
-      type: "stage";
-      stage: "rerank";
-      elapsed_ms: number;
-      payload: RerankStagePayload;
-    }
-  | {
-      type: "stage";
-      stage: "context";
-      elapsed_ms: number;
-      payload: ContextStagePayload;
-    }
-  | { type: "stage"; stage: "graph"; elapsed_ms: number; payload: GraphStagePayload }
+  | ({ type: "stage" } & StageFrame)
   | { type: "answer-delta"; text: string }
   | ({ type: "answer" } & AnswerPayload)
   | {
@@ -402,6 +498,10 @@ export type TraceFrame =
       retrieval_query: string;
       ranked_chunk_ids: string[];
       context_count: number;
+      /** 本次实际跑了多少轮检索；直线路径恒为 1。 */
+      attempts?: number;
+      quality_score?: number;
+      refused?: boolean;
       elapsed_ms: number;
     }
   | { type: "error"; message: string };

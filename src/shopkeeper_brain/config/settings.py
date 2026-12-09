@@ -27,6 +27,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shopkeeper_brain.config.constants import DEFAULT_RRF_K
 from shopkeeper_brain.core.ablation import AblationConfig
+from shopkeeper_brain.core.agentic import AgenticConfig
 from shopkeeper_brain.core.evidence import EvidenceBudget
 
 
@@ -364,6 +365,22 @@ class Settings(BaseSettings):
             enable_dynamic_top_k=self.enable_dynamic_top_k,
             enable_iterative_retrieval=self.enable_iterative_retrieval,
             enable_evidence_completion=self.enable_evidence_completion,
+        )
+
+    def to_agentic_config(self) -> AgenticConfig:
+        """导出自修正参数的默认快照。
+
+        与 `to_ablation_config` 成对使用：请求级覆盖只覆盖其中一部分字段，
+        缺失的字段仍以服务端配置为基线。把它独立成方法而不是在容器里
+        逐字段赋值，是为了让「参数从哪来」只有一处答案。
+        """
+        return AgenticConfig(
+            max_retry=self.max_retry,
+            context_quality_threshold=self.context_quality_threshold,
+            context_quality_min_strength=self.context_quality_min_strength,
+            context_quality_min_coverage=self.context_quality_min_coverage,
+            grounding_min_overlap=self.grounding_min_overlap,
+            history_turns=self.agent_history_turns,
         )
 
     def apply_huggingface_env(self) -> None:

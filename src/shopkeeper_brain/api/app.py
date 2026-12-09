@@ -31,6 +31,7 @@ from shopkeeper_brain.api.routers import (
     retrieve,
 )
 from shopkeeper_brain.config.settings import Settings, get_settings
+from shopkeeper_brain.core.ablation import config_fingerprint
 from shopkeeper_brain.utils.logging import configure_logging, get_logger
 
 logger = get_logger(__name__)
@@ -100,7 +101,9 @@ def create_app(
             "API 服务启动",
             milvus_uri=resolved.milvus_uri,
             collection=resolved.milvus_collection,
-            config_fingerprint=resolved.to_ablation_config().fingerprint(),
+            config_fingerprint=config_fingerprint(
+                resolved.to_ablation_config(), resolved.to_agentic_config()
+            ),
         )
         yield
         app.state.container.close()

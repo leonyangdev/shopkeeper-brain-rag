@@ -24,6 +24,7 @@ from shopkeeper_brain.api.stream.protocol import DONE_FRAME, encode_frame
 from shopkeeper_brain.core.retrieval import RetrievedChunk
 from shopkeeper_brain.generation.generator import AnswerFinished, AnswerTextDelta
 from shopkeeper_brain.pipeline.rag import (
+    ContextEvaluated,
     ContextsBuilt,
     FusionCompleted,
     GraphAugmented,
@@ -53,6 +54,7 @@ def _stage_frame(event: TraceEvent) -> str:
                 "type": "stage",
                 "stage": "query",
                 "elapsed_ms": event.elapsed_ms,
+                "attempt": event.attempt,
                 "payload": {
                     "question": event.question,
                     "retrieval_query": event.retrieval_query,
@@ -67,6 +69,7 @@ def _stage_frame(event: TraceEvent) -> str:
                 "type": "stage",
                 "stage": "recall",
                 "elapsed_ms": event.elapsed_ms,
+                "attempt": event.attempt,
                 "payload": {
                     "source": str(event.source),
                     "chunks": _chunks(event.chunks),
@@ -79,6 +82,7 @@ def _stage_frame(event: TraceEvent) -> str:
                 "type": "stage",
                 "stage": "fusion",
                 "elapsed_ms": event.elapsed_ms,
+                "attempt": event.attempt,
                 "payload": {"method": event.method, "chunks": _chunks(event.chunks)},
             }
         )
@@ -88,6 +92,7 @@ def _stage_frame(event: TraceEvent) -> str:
                 "type": "stage",
                 "stage": "rerank",
                 "elapsed_ms": event.elapsed_ms,
+                "attempt": event.attempt,
                 "payload": {
                     "applied": event.applied,
                     "candidates": event.candidates,
@@ -101,6 +106,7 @@ def _stage_frame(event: TraceEvent) -> str:
                 "type": "stage",
                 "stage": "context",
                 "elapsed_ms": event.elapsed_ms,
+                "attempt": event.attempt,
                 "payload": {"chunks": _chunks(event.chunks)},
             }
         )
@@ -110,7 +116,22 @@ def _stage_frame(event: TraceEvent) -> str:
                 "type": "stage",
                 "stage": "graph",
                 "elapsed_ms": event.elapsed_ms,
+                "attempt": event.attempt,
                 "payload": {"paths": [path.as_readable() for path in event.paths]},
+            }
+        )
+    if isinstance(event, ContextEvaluated):
+        return encode_frame(
+            {
+                "type": "stage",
+                "stage": "evaluate",
+                "elapsed_ms": event.elapsed_ms,
+                "attempt": event.attempt,
+                "payload": {
+                    "score": event.score,
+                    "passed": event.passed,
+                    "reasons": list(event.reasons),
+                },
             }
         )
     if isinstance(event, AnswerTextDelta):
@@ -125,6 +146,7 @@ async def retrieval_trace_stream(
     *,
     trace_id: str,
     ablation: dict[str, bool],
+    agentic: dict[str, float],
     config_fingerprint: str,
 ) -> AsyncIterator[str]:
     """把阶段事件流翻译成 SSE 帧。
@@ -133,7 +155,9 @@ async def retrieval_trace_stream(
         events: `RAGPipeline.stream_trace` 返回的同步事件流。
         trace_id: 请求追踪 ID。
         ablation: 本次运行的开关快照，前端据此决定画哪些节点。
-        config_fingerprint: 开关指纹，前端展示在画布角落便于对照实验。
+        agentic: 本次运行的自修正参数快照，前端在「问题」节点里展示。
+        config_fingerprint: 开关与参数的合并指纹，前端展示在画布角落
+            便于对照实验。
 
     Yields:
         `start` → 若干 `stage` / `answer-delta` / `answer` → `done` 或
@@ -145,6 +169,7 @@ async def retrieval_trace_stream(
             "type": "start",
             "trace_id": trace_id,
             "ablation": ablation,
+            "agentic": agentic,
             "config_fingerprint": config_fingerprint,
         }
     )
@@ -159,6 +184,11 @@ async def retrieval_trace_stream(
                         "retrieval_query": event.state.retrieval_query,
                         "ranked_chunk_ids": list(event.state.ranked_chunk_ids),
                         "context_count": len(event.state.contexts),
+                        # 自修正的代价必须能一眼看到，否则「第 3 轮才通过」
+                        # 与「第 1 轮就通过」在画布上看起来一样。
+                        "attempts": event.state.attempts,
+                        "quality_score": event.state.quality_score,
+                        "refused": event.state.refused,
                         "elapsed_ms": round((perf_counter() - started) * 1000, 1),
                     }
                 )

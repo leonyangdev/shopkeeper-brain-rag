@@ -29,6 +29,8 @@ export type NodeKey =
   | "rerank"
   | "context"
   | "graph"
+  // 自修正开启时才出现：判定本轮上下文是否达标，决定继续生成还是回到查询理解。
+  | "evaluate"
   | "generation";
 
 export type NodeStatus = "idle" | "running" | "done" | "error";
@@ -77,6 +79,7 @@ const ROW_OF: Record<NodeKey, 0 | 1> = {
   rerank: 1,
   context: 1,
   graph: 1,
+  evaluate: 1,
   generation: 1,
 };
 
@@ -90,6 +93,7 @@ export const NODE_META: Record<NodeKey, { title: string; subtitle: string }> = {
   rerank: { title: "BGE 精排", subtitle: "cross-encoder" },
   context: { title: "上下文", subtitle: "截断送入 Prompt" },
   graph: { title: "图谱增强", subtitle: "为上下文附加关系链" },
+  evaluate: { title: "质量闸门", subtitle: "达标才生成" },
   generation: { title: "LLM 生成", subtitle: "DeepSeek" },
 };
 
@@ -120,6 +124,8 @@ export function visibleGroups(
   if (switches.enable_rerank) groups.push(["rerank"]);
   groups.push(["context"]);
   if (switches.enable_graph_recall) groups.push(["graph"]);
+  // 质量闸门只在自修正开启时存在：直线路径不评估上下文，直接生成或拒答。
+  if (switches.enable_self_correction) groups.push(["evaluate"]);
   if (generate) groups.push(["generation"]);
   return groups;
 }
@@ -133,6 +139,8 @@ export interface FlowGraphInput {
   doneKeys: NodeKey[];
   metrics: Partial<Record<NodeKey, NodeMetric>>;
   activeKey: NodeKey | null;
+  /** 当前第几轮检索。大于 1 时把「质量闸门 → 查询理解」的回边点亮。 */
+  attempt?: number;
 }
 
 /** 由开关、进度与指标算出画布的节点与连线。纯函数，便于推理与复用。 */
@@ -225,6 +233,25 @@ export function buildFlowGraph(input: FlowGraphInput): {
         });
       }
     }
+  }
+
+  // 自修正的回边：质量闸门未通过时回到查询理解。
+  // 单独画一条反向边而不是让主链路成环，是为了让「正常前进」与「重试」
+  // 在画布上可区分 —— 两者混在同一条线上，使用者分不清现在是在重试
+  // 还是链路本来就这么长。
+  if (groups.some((group) => group.includes("evaluate"))) {
+    const retried = (input.attempt ?? 1) > 1;
+    edges.push({
+      id: "evaluate-query",
+      source: "evaluate",
+      target: "query",
+      type: "smoothstep",
+      animated: retried,
+      style: retried ? { strokeDasharray: "5 4" } : undefined,
+      className: retried
+        ? "stroke-amber-500! stroke-2!"
+        : "stroke-foreground/15!",
+    });
   }
   return { nodes, edges };
 }

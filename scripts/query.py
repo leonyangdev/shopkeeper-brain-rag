@@ -21,6 +21,7 @@ import sys
 import time
 
 from shopkeeper_brain.config.settings import get_settings
+from shopkeeper_brain.core.ablation import config_fingerprint
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.embedding.factory import get_embedder
 from shopkeeper_brain.exceptions import ShopkeeperBrainError
@@ -207,7 +208,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"\n问题：{question}")
     print(
-        f"trace_id：{state.trace_id} | 配置指纹：{pipeline.ablation.fingerprint()} "
+        f"trace_id：{state.trace_id} | 配置指纹："
+        f"{config_fingerprint(pipeline.ablation, pipeline.agentic)} "
         f"| 耗时：{elapsed:.2f}s"
     )
     print("─" * 60)

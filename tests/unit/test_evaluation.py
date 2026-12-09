@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from shopkeeper_brain.core.ablation import AblationConfig
+from shopkeeper_brain.core.ablation import AblationConfig, config_fingerprint
+from shopkeeper_brain.core.agentic import AgenticConfig
 from shopkeeper_brain.evaluation.dataset import (
     EXPECTED_DIMENSION_DISTRIBUTION,
     EvalQuestion,
@@ -94,15 +95,18 @@ def test_report_contains_config_snapshot_and_metrics() -> None:
         QueryOutcome("q2", "single_hop", ("x",), ("c2",), latency_ms=30),
         QueryOutcome("q3", "out_of_scope", (), (), latency_ms=20),
     ]
+    agentic = AgenticConfig()
     report = build_report(
         eval_set_path=Path("data/eval/dataset_v1.jsonl"),
         split="all",
         ablation=ablation,
+        agentic=agentic,
         outcomes=outcomes,
         top_k=20,
     )
 
-    assert report["config_fingerprint"] == ablation.fingerprint()
+    assert report["config_fingerprint"] == config_fingerprint(ablation, agentic)
+    assert report["agentic_config"] == agentic.as_dict()
     assert report["ablation_config"] == ablation.as_dict()
     assert report["questions_total"] == 3
     assert report["questions_scored"] == 2
