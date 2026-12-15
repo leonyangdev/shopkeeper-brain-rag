@@ -10,23 +10,40 @@ hero:
       text: 快速启动
       link: /guide/quick-start
     - theme: alt
-      text: 看懂架构
-      link: /architecture/overview
+      text: 跟踪一段图谱证据
+      link: /architecture/graph-ranking
+    - theme: alt
+      text: 查看 80 题实测
+      link: /phases/phase-5-graph-ranking
 
 features:
   - title: 两条流水线
-    details: Indexing Pipeline 负责把 PDF 变成可检索向量；Retrieval & Generation Pipeline 负责召回、融合、精排与生成。
+    details: Indexing Pipeline 把 PDF 转成向量和带出处的图谱。Retrieval & Generation Pipeline 负责召回、排序和带引用的回答。
+    link: /architecture/overview
+  - title: 图谱证据怎样进入前五
+    details: 从适用手册到整题打分，跟踪一段回读说明为何从图路第 1 降到第 34，又回到最终第 2。
+    link: /architecture/graph-ranking
   - title: 每项技术都可关闭
-    details: 十三个独立消融开关，每组实验只比上一组多开一项技术，指标差异才能直接归因。
-  - title: 预留而不重构
-    details: 知识图谱的接口、字段与配置从阶段 1 就位，阶段 5 接入 Neo4j 时业务代码零修改。
+    details: 十六个消融开关，两条开发集对照路径。切换题集和题型，检查图路命中和实际进入上下文的证据数。
+    link: /phases/phase-5-graph-ranking
   - title: 引用可校验
-    details: 引用是结构化对象而非正文里的 [1]，程序可断言每个编号都能映射到真实切片。
+    details: 引用编号对应真实原文与页码。精排时添加的型号、章节和图标签不会混进引文。
+    link: /source/api-stream
   - title: 图片也可检索
     details: MinerU 抽图 + Qwen2.5-VL 标题/描述 + MinIO，图片 URL 回写 Markdown，随正文切片进入检索。
+    link: /architecture/indexing
+  - title: 生成质量单独评估
+    details: 用 RAGAS 衡量忠实度、答案相关性和上下文质量，区分检索证据命中与最终作答质量。
+    link: /phases/phase-7
 ---
 
 ## 当前进度
+
+在 38 份手册上固定 5 段上下文，组合 K 将 **Recall@5 从 70.34% 提高到 92.89%**。两版图路找到了相同的 14 条多跳黄金证据，进入上下文的从 10 条增加到 12 条。完整找齐证据的多跳题从 5/16 增至 9/16。
+
+80 题中 68 题计检索分，另外 12 题用于拒答评测。60 道测试题中 51 题计分，Recall@5 为 90.52%。点击[实测报告](/phases/phase-5-graph-ranking)切换开发集和测试集，查看图谱与向量召回的重叠、精排后的去向以及精确型号题的退化。
+
+## 各阶段记录
 
 **阶段 0 · 工程骨架与基础设施 —— 已完成**（tag `v0`）。
 
@@ -121,7 +138,7 @@ E 查询改写 66.42%、F HyDE 66.42%，均未超过 D。精排单项增益最�
 
 阶段 5 的 `multi_hop` 没有提升（46.88% → 46.88%）。阶段 5.1 在同一索引、固定 5 段上下文下，把 80 题多跳 Recall@5 提升到 **52.08%**，多跳证据完整率从 **25.00% 提升到 31.25%**；整体 Recall@5 从 69.12% 到 70.34%，`single_hop` 保持 78.12% 不变。
 
-下一步：阶段 6 · Agentic RAG 自修正闭环。
+阶段 6 完成了 [LangGraph 自修正](/phases/phase-6)，阶段 7 记录了 [RAGAS 生成质量评测](/phases/phase-7)。随后回到检索环节，完成[阶段 5.2 · 图谱证据留存与消融](/phases/phase-5-graph-ranking)。
 
 - 阅读阶段 1：[阶段 1 · Indexing Pipeline](/phases/phase-1)
 - 阅读阶段 2：[阶段 2 · 问答闭环与基线](/phases/phase-2)
@@ -130,4 +147,4 @@ E 查询改写 66.42%、F HyDE 66.42%，均未超过 D。精排单项增益最�
 - 阅读阶段 4：[阶段 4 · API 与前端](/phases/phase-4)
 - 阅读阶段 5：[阶段 5 · 知识图谱与多跳召回](/phases/phase-5)
 - 阅读阶段 5.1：[阶段 5.1 · 多跳证据排序与证据链补全](/phases/phase-5-evidence)
-- 架构：[知识图谱架构](/architecture/knowledge-graph)
+- 架构：[知识图谱架构](/architecture/knowledge-graph)与[图谱证据排序](/architecture/graph-ranking)

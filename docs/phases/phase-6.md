@@ -115,13 +115,15 @@ score = 0.6 × 精排首条分数 + 0.4 × 查询词项覆盖率
 | `multi_hop` / `out_of_scope` 提升，`single_hop` 退化需说明 | H 组报告的 `metrics.by_dimension`（数据见下一节） |
 | 单元测试覆盖条件路由、重试计数、终止条件 | 同名文件共 22 个用例 |
 
-## 5. 实测结果（80 题，G → H 单一变量）
+## 5. 实测结果（80 题历史对照）
 
-运行命令与数据位置：
+下表沿用阶段 6 的归档组名。旧 G 报告没有记录图谱策略，不能把两轮的全部差异归给自修正。当前指标看板将本节的 H 标作 J，以区分阶段 5.1 的出处基线 H。比较同为 `provenance` 的 H 和 J 时，Recall@5 从 69.12% 降至 67.65%，下降 1.47 个百分点。
+
+历史报告位于 `data/eval/reports/phase6/`。开发时可用以下命令单独复现自修正组，避免覆盖原报告。
 
 ```bash
-uv run python scripts/eval_retrieval.py --matrix --groups H_self_correction
-# 报告：data/eval/reports/phase6/H_self_correction.json + matrix_summary.md
+uv run python scripts/eval_retrieval.py --split dev --matrix \
+  --groups H_self_correction --output-dir /tmp/phase6-dev
 ```
 
 | 指标 | G（阶段 5 图谱） | H（+ 自修正） | Δ |

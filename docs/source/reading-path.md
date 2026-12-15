@@ -12,7 +12,8 @@
 > `api/`（FastAPI、SSE 协议适配、文档管理）与 `frontend/`（Next.js 16、
 > AI SDK、AI Elements）；阶段 5 新增 `knowledge_graph/`、`storage/neo4j_store.py`
 > 与 `retrieval/graph.py`；阶段 5.1 新增 `core/evidence.py`、
-> `pipeline/evidence.py` 与 `retrieval/factory.py`，顺序不变。
+> `pipeline/evidence.py` 与 `retrieval/factory.py`。阶段 5.2 将三路召回的公共装配收在
+> `pipeline/factory.py`，可跟着[一段图谱证据怎样进入前五](/architecture/graph-ranking)读一次完整检索。
 
 | 顺序 | 模块 | 先看哪个文件 | 要回答的问题 |
 |---|---|---|---|
@@ -27,14 +28,17 @@
 | 8 | `pipeline/` | `indexing.py` | 文档 ID 怎么决定合并？为什么先删后写？ |
 | 9 | `retrieval/` | `dense.py` → `sparse.py` → `fusion/reciprocal_rank_fusion.py` → `registry.py` | 稠密与稀疏怎么各自召回？RRF 为什么只看排名？ |
 | 9.1 | `knowledge_graph/` | `schema.py` → `llm_extractor.py` → `persisting_extractor.py` → `entity_linker.py` → `retrieval/graph.py` | 封闭 schema 的取舍是什么？为什么型号锚点要挂全篇？单条关系违规为什么不能整窗作废？ |
-| 9.2 | `core/evidence.py` → `pipeline/evidence.py` | `evidence_hops` → `hop_aware_order` → `complete_context` | 多跳题怎么拆成证据需求？为什么打分文本可以和引用切片分开？ |
+| 9.2 | `core/evidence.py` → `pipeline/evidence.py` | `evidence_hops` → `select_hop_evidence` → `complete_context` | 多跳题怎么拆成证据需求？为什么打分文本可以和引用切片分开？ |
+| 9.3 | 型号目录 | `core/product_scope.py` → `MilvusVectorStore.resolve_product_scope` | 文件名没有用户所问的型号时，如何找到共用手册和真实图节点？ |
 | 10 | `rerank/` | `base.py` → `bge_reranker.py` → `noop.py` → `factory.py` | 精排为什么必要？代价是什么？关闭时怎么降级？ |
 | 10.1 | `query/` | `base.py` → `llm_rewriter.py` → `hypothetical_document.py` → `factory.py` | 改写与 HyDE 改的是哪一步？失败后怎么回退？ |
+| 10.2 | 证据排序 | `pipeline/contextual_reranking.py` → `pipeline/graph_coverage.py` → `RAGPipeline._rank_evidence_pass` | 为什么保留完整精排名次？互补证据凭什么进入上下文？ |
 | 11 | `generation/` | `prompts.py` → `generator.py` → `citation.py` | 引用与拒答怎么实现？ |
 | 12 | `pipeline/` | `rag.py` | 改写 → 召回 → 融合 → 精排怎么串？开关在哪里生效？ |
 | 13 | `evaluation/` | `retrieval_metrics.py` → `report.py` | 为什么指标要按维度拆？配置指纹有什么用？ |
 | 14 | `api/` | `app.py` → `deps.py` → `errors.py` → `stream/` | 怎么变成 HTTP 服务？SSE 协议与线程泵怎么配合？ |
 | 15 | `frontend/` | `app/page.tsx` → `lib/api.ts` → `components/ai-elements/` | `useChat` 怎么消费后端流？引用与检索过程怎么渲染？ |
+| 16 | `orchestration/` | `contracts.py` → `state.py` → `nodes/` | 自修正重试如何复用同一份召回和排序逻辑？ |
 
 ## 每章配一个动手练习
 
@@ -51,6 +55,7 @@
 - 关掉 `ENABLE_GRAPH_RECALL`，对比 D 与 G 的 `single_hop` 与 `multi_hop` 指标
 - 关掉 `ENABLE_HOP_AWARE_RERANKING`，看多跳题的前五证据完整率如何变化
 - 关掉 `ENABLE_EVIDENCE_COMPLETION`，看拆开的表头与数据行是否又掉出上下文
+- 在开发集上只关闭 `ENABLE_GRAPH_COVERAGE`，对比 q045 的 `gold_ranks.semantic` 与 `gold_ranks.final`，验证变化发生在哪一步
 - 只对 `single_hop` 开 `ENABLE_HYPOTHETICAL_DOCUMENT`，看 `exact_code` 是否如预期崩掉
 - 在调试页关闭 `ENABLE_RERANK`，观察 `contexts` 顺序与 `elapsed_ms` 的变化
 - 把 `api/stream/adapter.py` 的文本增量改成一次性发送，观察前端流式光标与停止按钮行为

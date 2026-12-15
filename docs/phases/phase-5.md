@@ -213,24 +213,26 @@ H 固定新版 `provenance` 图谱策略但关闭五项证据开关；I 在 H �
 ## 7. 复现命令
 
 ```bash
-# 1. 启动 Neo4j（已在 deploy 中）
-docker compose -f deploy/docker-compose.yml up -d neo4j
+# 1. 启动 Neo4j，并在 .env 启用 NEO4J_ENABLED
+docker compose -f docker-compose.infra.yml up -d neo4j
 
-# 2. 全量重建（会清空并重灌 collection，含 LLM 抽取费用）
-uv run python scripts/ingest.py data/raw --recreate
+# 2. 已有同版索引可跳过建库。历史数据用 LLM 抽取，当前默认使用本地规则。
 
 # 3. 校验图谱规模
 docker exec shopkeeper-brain-neo4j cypher-shell -u neo4j -p shopkeeperbrain \
   "MATCH (n:Entity) RETURN n.entity_type AS t, count(*) AS c ORDER BY c DESC"
 
-# 4. 跑 A~G 矩阵（NEO4J_ENABLED=true 时报告写到 data/eval/reports/phase5）
-uv run python scripts/eval_retrieval.py --matrix
+# 4. 仅开发集复现旧 G，避免改写已归档的 80 题报告
+GRAPH_RETRIEVAL_STRATEGY=confidence uv run python scripts/eval_retrieval.py \
+  --split dev --matrix --groups G_graph --output-dir /tmp/phase5-dev
 
 # 5. 单题调试（含关系链）
-uv run python scripts/query.py "UT196 怎么测直流电压" --graph
+uv run python scripts/query.py "UT196 怎么测直流电压" --enable graph --show-context
 ```
 
 ## 8. 相关文档
+
+- [阶段 5.2 · 图谱证据留存与消融](/phases/phase-5-graph-ranking) 可切换题集与题型，检查每个阶段的证据去向。
 
 - [阶段 5.1 · 多跳证据排序](/phases/phase-5-evidence) —— 按跳精排、证据补全与 80 题增量结果
 - [知识图谱架构](/architecture/knowledge-graph) —— schema、锚点、缓存与开关的设计取舍

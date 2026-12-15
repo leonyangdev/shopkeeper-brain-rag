@@ -4,10 +4,15 @@
 
 ## 多跳题的证据排序
 
+想定位「图路已经召回，精排后却找不到」的问题，建议先读[一段图谱证据怎样进入前五](/architecture/graph-ranking)，再用[开发集消融与全量报告](/phases/phase-5-graph-ranking)核对变化。
+
 阶段 5 的精排逐块比较整道题和原文。多跳题的一个证据块经常只回答其中一部分，因此即使进入精排候选，也可能落在最终前五之后。这里采用两层判断。先保留正常语义排序，再逐跳判断候选能支持哪一步。最终的上下文预算仍用 `RERANK_TOP_K`，因此可以公平比较改动前后的完整证据命中率。
 
 | 能力 | 消融短名 | 当前实现 |
 | --- | --- | --- |
+| 适用手册限定 | `product_scope` | 由用户原问题和手册目录确定检索范围，同步限制向量、路径及原文回查。 |
+| 精排补语境 | `contextual_reranking` | 临时副本带上型号、叶子标题与本段有出处的图实体，恢复原文后再引用。 |
+| 图谱证据覆盖 | `graph_coverage` | 先保留各需求的证据，再在剩余预算内寻找同手册、同主题的互补段落。 |
 | 跳数感知精排 | `hop_aware_reranking` | 只对识别出多个证据需求的手册问题启用。本地 BGE 在同一批候选里按题意分别评分，优先为每一步选有相关主题和型号的证据。 |
 | 图感知分数融合 | `graph_score_fusion` | 在语义排序后加入有原文出处的图信号。用名次百分位统一语义尺度，图分权重限制在配置范围内。 |
 | 动态 Top K | `dynamic_top_k` | 随识别到的证据需求扩大图路、融合和精排候选数。生成上下文预算仍用 `RERANK_TOP_K`。 |
@@ -18,19 +23,22 @@
 
 思路来自三类研究。Asai 等人的路径检索把分散段落视为推理链，HippoRAG 2 把原文段落融入图检索。Adaptive-RAG 按问题复杂度分配检索成本，IRCoT 用前一步证据指导接下来的检索。本项目保留现有 Neo4j 和 BGE，通过轻量规则完成查询规划。 [推理路径检索](https://iclr.cc/virtual_2020/poster_SJgVHkrYDH.html) · [HippoRAG 2](https://proceedings.mlr.press/v267/gutierrez25a.html) · [Adaptive-RAG](https://aclanthology.org/2024.naacl-long.389/) · [IRCoT](https://aclanthology.org/2023.acl-long.557/)
 
-在 Neo4j 已启用时，可以用以下命令运行完整组合。比较单项时，固定 `GRAPH_RETRIEVAL_STRATEGY=provenance`、索引、题目与上下文预算，每次只新增一个开关。报告保存完整开关与 `config_fingerprint`，并记录每道多跳题的图路名次、融合名次、精排候选、最终上下文、补查次数及完整证据命中率。当前的完整证据指标使用现有黄金切片标注，答案正确率需单独评测。 [HotpotQA 支持事实评测](https://aclanthology.org/D18-1259/)
+在 Neo4j 已启用时，可以用以下命令运行推荐组合 K。比较单项时，固定 `GRAPH_RETRIEVAL_STRATEGY=provenance`、索引、题目与上下文预算，每次只新增一个开关。报告保存完整开关与 `config_fingerprint`，并记录每道多跳题的图路名次、融合名次、精排候选、最终上下文、补查次数及完整证据命中率。当前的完整证据指标使用现有黄金切片标注，答案正确率需单独评测。 [HotpotQA 支持事实评测](https://aclanthology.org/D18-1259/)
 
 ```bash
 uv run python scripts/eval_retrieval.py --split dev \
-  --enable dense sparse fusion rerank graph hop_aware_reranking graph_score_fusion \
-    dynamic_top_k iterative_retrieval evidence_completion \
+  --enable dense sparse fusion rerank graph hop_aware_reranking evidence_completion \
+    product_scope contextual_reranking graph_coverage \
   --disable query_rewrite hypothetical_document self_correction \
+    graph_score_fusion dynamic_top_k iterative_retrieval \
   --output /tmp/graph-evidence-dev.json
 ```
 
-同名开关也可用于 `.env`、问答 API 的 `ablation` 字段和 `scripts/query.py --enable`。图谱启用时默认使用按跳精排和证据链补全。图分融合、动态 Top K 和迭代补查可独立启用。查询规则未识别出多个明确需求时，问答使用原有排序路径。
+CLI 用短名，API 的 `ablation` 字段用 `enable_` 前缀，环境变量用大写。没有识别出多个子问题时会跳过按跳精排。若题面明示多个带出处的图实体，图谱证据覆盖仍可单独工作。
 
-现有索引 4 道 dev 多跳题上，固定五段上下文，基线 Recall@5 为 70.83%。只开按跳精排后为 83.33%，再开证据补全为 91.67%。完整证据命中从 2/4 提升到 3/4。顺序加入其余三项时，这批题的前五命中数维持原值。保留集用于配置冻结后的验收。
+### 历史对照（阶段 5.1）
+
+现有索引 4 道 dev 多跳题上，固定五段上下文，基线 Recall@5 为 70.83%。只开按跳精排后为 83.33%，再开证据补全为 91.67%。完整证据命中从 2/4 提升到 3/4。顺序加入其余三项时，这批题的前五命中数维持原值。这些数字来自当时的调试记录。
 
 80 题完整集的结果更保守：当前图谱基线 H 的整体 Recall@5 为 69.12%、多跳 46.88%；只多开按跳精排与证据补全后，整体 70.34%、多跳 52.08%，多跳证据完整率从 25.00% 提到 31.25%，`single_hop` 保持 78.12% 不变。H 与旧 G 的差异包含图谱策略从 `confidence` 切到 `provenance`，因此不能把 G→H 当作技术增益；详见[阶段 5.1](/phases/phase-5-evidence)。
 
@@ -52,8 +60,8 @@ knowledge_graph/
 依赖方向严格遵守分层铁律：
 
 - `knowledge_graph/` 不认识 `pipeline/`，也不知道自己是否被启用
-- `retrieval/graph.py` 只依赖 `BaseGraphStore` 与 `EntityLinker`，不 import 抽取器
-- 具体实现只在组合根（`scripts/ingest.py`、`api/deps.py`、评测脚本）里装配
+- `retrieval/graph.py` 依赖 `BaseGraphStore`、`BaseVectorStore` 和 `BaseEntityLinker` 契约
+- `pipeline/factory.py` 通过能力层工厂把实体链接器与三路检索器接起来，脚本和 API 复用同一装配入口
 
 ## 2. 写路径：抽取在哪一步
 

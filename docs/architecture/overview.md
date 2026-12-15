@@ -5,6 +5,7 @@
 ```
 接入层  api/            FastAPI 路由、Schema、依赖注入
 编排层  pipeline/       IndexingPipeline · RAGPipeline
+        orchestration/   可选的自修正状态图
 能力层  parsing · chunking · image_processing · embedding · storage · retrieval
         rerank · query · generation · knowledge_graph
 领域层  core/           Document · Chunk · RetrievedChunk · Answer
@@ -26,7 +27,7 @@
 > `query/`，读路径补齐为「可选改写 → 稠密+稀疏召回 → RRF → 精排」；阶段 4
 > 落地 `api/` 与 `frontend/`；阶段 5 落地 `knowledge_graph/` 全链路、
 > `storage/neo4j_store.py` 与 `retrieval/graph.py`，读路径扩展为三路召回。
-> 自修正留到阶段 6。索引链路细节见[Indexing Pipeline](/architecture/indexing)，
+> 阶段 5.2 补上[图谱证据选择](/architecture/graph-ranking)。阶段 6 的自修正与直线流程复用召回和排序，阶段 7 评估生成质量。索引链路细节见[Indexing Pipeline](/architecture/indexing)，
 > v2.1 的取舍见[阶段 2.1](/phases/phase-2.1)，阶段 3 的实测见
 > [阶段 3](/phases/phase-3)，图谱设计见[知识图谱架构](/architecture/knowledge-graph)。
 
@@ -46,10 +47,16 @@ Qwen2.5-VL 生成标题与描述，上传 MinIO，再把 URL 与描述写回 Mar
 ### Retrieval & Generation Pipeline（读路径）
 
 ```
-提问 → 查询改写 → 多路召回 → 融合 → 精排 → 生成 → 答案 + 引用
-                            └→ 图谱增强（阶段 5，已实现）
-                            └→ 自修正回环（阶段 6）
+用户原问题 → 解析适用手册范围，保留原问题并可选改写或 HyDE
+  ↓
+稠密、稀疏、图谱三路召回 → 融合 → 补齐原文
+  ↓
+整题精排 → 按跳选择 → 图谱证据覆盖 → 选取上下文
+  ↓
+生成带原文引用的答案
 ```
+
+图谱使用原文出处策略时，路径随候选进入排序。可选的 [LangGraph 自修正](/phases/phase-6)会在质量不足时重试，再走同一套召回与排序。更详细的路径与边界见[图谱证据怎样进入前五](/architecture/graph-ranking)。
 
 ## 为什么一个模型出两路向量
 
@@ -58,25 +65,28 @@ weight）。稠密负责语义相近（「机器不转了」匹配「设备无�
 精确命中（型号、故障码、规格数值）。两者量纲完全不同，因此融合用只看排名
 的 RRF，而不是直接加权求和。
 
-## 读路径的组成（阶段 3~5）
+## 读路径的组成
 
 | 步骤 | 做什么 | 关闭后的降级 |
 |---|---|---|
 | 查询理解 | 可选 LLM 改写（型号消歧）或 HyDE（生成假设段落） | 直接用原问题 |
+| 手册范围 | 用户原问题匹配适用型号，各路共享可见手册并集 | 保留当前租户可见范围 |
 | 多路召回 | 稠密 + 稀疏并行，各路取 top-k | 只留有命中的路 |
-| 图谱召回 | 实体链接 → 多跳路径 → 路径末端切片 | 退回两路 |
+| 图谱召回 | 实体链接 → 同文档路径 → 核对出处 → 原文切片 | 退回两路 |
 | 融合 | RRF 打分合并，同 chunk 分数相加 | 按各路名次交错拼接 |
-| 精排 | cross-encoder 对融合候选逐对打分 | `NoopReranker` 透传 |
+| 精排 | 给临时副本补充型号、小节与有出处的实体，再用 BGE 逐对打分 | 不执行语义重排 |
+| 证据选择 | 多跳时先保留各子问题证据，再从图实体找互补原文 | 沿用已有排名 |
 | 生成 | 取精排 top-5 作为上下文，答案带页码引用 | 同左 |
 
-**精排始终使用原始问题**，改写与 HyDE 只影响召回；否则生成的假设文本会把
-精排带偏。开关全部在 `pipeline/rag.py` 生效，能力层不知道自己在消融矩阵的
+**整题精排使用原始问题**，按跳精排使用从原问题拆出的证据需求。改写与 HyDE 仅改变召回用的检索式。开关全部在 `pipeline/rag.py` 生效，能力层不知道自己在消融矩阵的
 哪一组。
 
 阶段 3 的实测结论：稀疏召回最便宜（+4.73 pp Recall@5，+86 ms）；RRF 默认
 没有跑赢简单交错；精排增益最大（+7.96 pp）但延迟约 13 倍；查询改写当前语料
-无收益；HyDE 对单跳有效却严重伤害型号题。默认推荐 D（混合召回 + RRF + 精排），
+无收益；HyDE 对单跳有效却严重伤害型号题。当时推荐 D（混合召回 + RRF + 精排），
 详见[阶段 3](/phases/phase-3)。
+
+启用图谱时可使用[组合 K](/phases/phase-5-graph-ranking)。在默认的 5 段预算下，评测分别记录整题原始名次、最终名次与实际上下文。
 
 ## 预留的设计
 
@@ -89,7 +99,7 @@ weight）。稠密负责语义相近（「机器不转了」匹配「设备无�
 | 切片字段 | `entity_ids`、`parent_chunk_id`、`chunk_level` 建表即存在 |
 | 召回结果 | `RetrievedChunk.graph_paths` 默认 None |
 | 召回来源 | `RecallSource.GRAPH` 已定义 |
-| 配置 | `neo4j_*`、`graph_*` 默认关闭 |
+| 配置 | `NEO4J_ENABLED` 和 `ENABLE_GRAPH_RECALL` 默认关闭。型号限定与精排语境可单独使用 |
 
 用空对象而不是 `if settings.neo4j_enabled`，是因为条件判断会散落在每个
 调用点，且几乎不会被测试覆盖；空对象把差异收敛在工厂一处。

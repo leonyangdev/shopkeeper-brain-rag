@@ -11,9 +11,10 @@
 | `document.py` | `ParsedDocument`（解析产物）与 `DocumentMetadata`（持久化元数据） |
 | `chunk.py` | `Chunk` 与 `ChunkMetadata`，检索的最小单元 |
 | `retrieval.py` | `RetrievedChunk`、`GraphPath`，召回结果与路径出处 |
+| `product_scope.py` | `ProductScope` 保存适用手册及图谱起点，`matching_product_ids` 核对型号别名 |
 | `evidence.py` | `EvidenceHop`、`EvidenceBudget`、`evidence_hops`，多跳证据需求 |
 | `answer.py` | `Answer`、`Citation`，含引用校验 |
-| `ablation.py` | `AblationConfig`，十三个消融开关 |
+| `ablation.py` | `AblationConfig`，十六个消融开关。部署默认值从 `Settings` 注入 |
 | `graph.py` | `Entity`、`Relation`、`ExtractionResult`，图谱预留 |
 
 ## 三个关键设计

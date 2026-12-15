@@ -11,9 +11,23 @@
 | 拒答 `out_of_scope` | 18 | 12 | 3 | 9 |
 | 合计 | 120 | 80 | 20 | 60 |
 
+## GraphRAG 检索报告
+
+当前索引的黄金切片映射已在 `retrieval_set.jsonl` 中版本化。改动检索排序时保留原文件，
+先跑 `uv run python scripts/eval_retrieval.py --split dev`。检索调试不需要重建索引或重新标注。
+
+- [阶段 5.2 报告](../../docs/phases/phase-5-graph-ranking.md)给出两条单变量消融路径、开关和复现命令。
+- [原始归档](reports/graph_ranking/)包含模型和候选预算、开关、配置指纹、题集哈希和多跳黄金切片名次。
+- 配置冻结后用 `--split all --report-splits` 从同一轮检索写出全量、开发集和测试集三份结果。
+  不要把 `test` 当作日常回归命令，也不要直接覆盖历史报告。
+
+查看 `graph_gold_retention` 时，先比较 `graph_hits` 和 `graph_only_hits` 以识别向量路重叠，
+再比较 `rerank_input_hits`、`semantic_top_5_hits`、`top_5_hits` 和 `context_hits`。
+未运行精排或没有可用分母时，部分字段为 `null`。同一切片跨题计多次，区别于按题平均的 Recall。
+
 ## 文件
 
-- [retrieval_set.jsonl](retrieval_set.jsonl) 是当前检索评测入口：在 `dataset_v1` 基础上补齐 `expected_chunk_ids`，并带上 `chunk_annotation_status`。v2.1 索引下 68 题有黄金 chunk。**脚本生成，可删后重建。**
+- [retrieval_set.jsonl](retrieval_set.jsonl) 是当前检索评测入口：在 `dataset_v1` 基础上补齐 `expected_chunk_ids`，并带上 `chunk_annotation_status`。v2.1 索引下 68 题有黄金 chunk。**已版本化。误删请优先从对应提交恢复。**
 - [dataset_v1.jsonl](dataset_v1.jsonl) 是阶段 1 的题目母本，保留题面、参考答案、`expected_evidence` 与来源文件；题目内容不再原地修改。**手工资产，删掉后脚本无法重建，只能从 git 取回。**
 - [annotation/pooling_audit.jsonl](annotation/pooling_audit.jsonl) 是黄金 chunk 的标注审计：每题的证据定位候选、重合度分数与 top-20 覆盖率。脚本生成，与 `retrieval_set.jsonl` 同一次运行写出。
 - [annotation/known_gaps.json](annotation/known_gaps.json) 记录人工确认「证据只在图片里、当前索引覆盖不到」的题号。v2.1 已补齐 q018/q068，目前为空对象；重跑标注脚本会读取它，避免把人工确认的缺口重新标成黄金 chunk。
@@ -21,15 +35,17 @@
 - [questions_draft.jsonl](questions_draft.jsonl) 是阶段 1 的题目草稿导出：从 `dataset_v1` 抽出题面、维度、难度、参考答案要点、来源文件与 `expected_doc_ids`，并标注 `chunk_annotation_status=pending_index`。它不替代 `dataset_v1`，只是给检索标注流程一个扁平输入。
 - [candidates.jsonl](candidates.jsonl) 保留全部 120 道候选及筛选记录。入选记录的 `selected_id` 对应评测集题号。
 - [dataset_generation_report.json](reports/dataset_generation_report.json) 记录语料哈希、文件覆盖、各类题量和校验状态。
-- [baseline_phase2.json](reports/baseline_phase2.json) 是阶段 2 稠密基线报告，含完整开关快照、`config_fingerprint`、分维度指标与延迟。**脚本生成，可删后重建。**
+- [baseline_phase2.json](reports/baseline_phase2.json) 是阶段 2 稠密基线报告，含完整开关快照、`config_fingerprint`、分维度指标与延迟。**已版本化。误删请优先从对应提交恢复。**
 - [v2.1_common67.json](reports/v2.1_common67.json) 是 v2.1 在同一批 67 题上的报告，主对比入口。
 - [v2.1_mineru_bestpractice.json](reports/v2.1_mineru_bestpractice.json) 是 v2.1 全量 80 题报告（68 题计分）。
 - [v2.1_vs_v2.0_comparison.md](reports/v2.1_vs_v2.0_comparison.md) 是 v2.1 与 v2.0 的同题集对比说明。
-- [reports/phase3/](reports/phase3/) 是阶段 3 的 A~F 消融产物：六组原始 JSON、`matrix_summary.md/json`、`trend.csv/json`。全部由脚本生成，可删后重跑。
+- [reports/phase3/](reports/phase3/) 是阶段 3 的 A~F 消融产物：六组原始 JSON、`matrix_summary.md/json`、`trend.csv/json`。已按当时的配置归档。重新运行会受到索引、模型和机器环境的影响。
 
 ## 删除后如何重建（按顺序执行）
 
-先分清哪些能删、哪些不能删 —— 删错第二类，脚本救不回来：
+优先从 Git 恢复与当前索引匹配的历史版本。下表和命令记录了旧阶段的生成过程，只用于确需重新构建时查阅。原始命令包含全量题集和固定输出路径，日常调试请用上方的开发集命令。用新代码复核早期阶段时，要在独立目录保存结果，不能覆盖历史归档。
+
+旧索引和新索引的切片 ID 可能不同。阶段 2 的数字只有在原版索引和标注上才可复现。新建索引时请保持题目母本不变，人工核验新的切片映射，单独提交并记录索引版本。
 
 | 文件 | 性质 | 删掉后 |
 | --- | --- | --- |
@@ -40,6 +56,7 @@
 | `annotation/v2_scored_ids.txt` | 手工资产（对比用题号） | 从 v2.0 标注文件重新导出 |
 | `reports/baseline_phase2.json` | 生成物 | 重跑 `eval_retrieval.py` |
 | `reports/v2.1_common67.json`、`v2.1_mineru_bestpractice.json` | 生成物 | 重跑 `eval_retrieval.py` |
+| `reports/graph_ranking/` | 版本化的检索验收和开发集消融 | 先从 Git 恢复，不能靠新一轮测试重现旧的耗时和名次 |
 | `reports/phase3/` | 生成物 | 先回填稀疏向量，再跑 `eval_retrieval.py --matrix` 与 `build_trend_report.py` |
 | `generation/*.jsonl`、`generation/*.md` | 生成物（花 LLM 费用） | 重跑 `eval_generation.py`，会真实调用云端 API |
 
@@ -67,6 +84,7 @@ uv run python scripts/annotate_eval_set.py
 # 2）生成 v2.0 检索基线（零 LLM 成本）
 uv run python scripts/eval_retrieval.py \
   --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
+    product_scope contextual_reranking graph_coverage \
   --output data/eval/reports/baseline_phase2.json
 # 期望：整体 67 题，Recall@5 0.4279 / MRR@10 0.3366 / HitRate@5 0.5075
 
@@ -74,18 +92,21 @@ uv run python scripts/eval_retrieval.py \
 uv run python scripts/eval_retrieval.py \
   --ids-file data/eval/annotation/v2_scored_ids.txt \
   --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
+    product_scope contextual_reranking graph_coverage \
   --output data/eval/reports/v2.1_common67.json
 # 期望：67 题计分，Recall@5 0.5075 / MRR@10 0.3871 / HitRate@5 0.5821
 
 # 2.2）生成 v2.1 全量 80 题报告
 uv run python scripts/eval_retrieval.py \
   --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
+    product_scope contextual_reranking graph_coverage \
   --output data/eval/reports/v2.1_mineru_bestpractice.json
 # 期望：68 题计分，Recall@5 0.5147 / MRR@10 0.3887
 
 # 2.3）阶段 3 A~F 消融矩阵（CPU 查询嵌入 + MPS 精排）
 EMBEDDING_DEVICE=cpu RERANK_DEVICE=mps \
 uv run python scripts/eval_retrieval.py --matrix \
+  --groups A_dense_baseline,B_sparse,C_rrf,D_rerank,E_query_rewrite,F_hyde \
   --ids-file data/eval/annotation/v2_scored_ids.txt \
   --top-k 20 \
   --output-dir data/eval/reports/phase3
@@ -97,7 +118,8 @@ uv run python scripts/build_trend_report.py
 
 # 3）（可选）生成质量人工判定辅助 —— 会调用云端 LLM 并产生费用，确认后再跑
 uv run python scripts/eval_generation.py --split dev \
-  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction
+  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
+    product_scope contextual_reranking graph_coverage
 ```
 
 第 1 步的两个数字就是自检线：
@@ -136,6 +158,7 @@ uv run python scripts/eval_generation.py --split dev \
 ```bash
 uv run python scripts/eval_retrieval.py \
   --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
+    product_scope contextual_reranking graph_coverage \
   --output data/eval/reports/baseline_phase2.json
 ```
 

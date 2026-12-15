@@ -1,11 +1,12 @@
 name: Deploy docs to GitHub Pages
 
-# 只在文档或本工作流变化时触发，避免每次改后端代码都重新发布文档。
+# 文档中的交互图构建时读取报告，单独更新归档也需要刷新站点。
 on:
   push:
     branches: [main]
     paths:
       - "docs/**"
+      - "data/eval/reports/graph_ranking/**"
       - ".github/workflows/docs-pages.yml"
   workflow_dispatch:
 

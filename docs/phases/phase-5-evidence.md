@@ -5,6 +5,8 @@
 1. 这道题到底需要哪几段证据？
 2. 每段证据里，哪些切片必须一起出现才算完整？
 
+本页保留阶段 5.1 的基线。当前方案和可交互的证据去向见[阶段 5.2](/phases/phase-5-graph-ranking)。
+
 ## 1. 问题诊断
 
 阶段 5 的图谱路召回很活跃，但多跳题仍然没有提升。诊断数据指向 Post-Retrieval：
@@ -117,7 +119,7 @@ dev 只有 4 道多跳题，其中 1 题从「证据不完整」变成「完整�
 | `enable_dynamic_top_k` | 关 | 按跳扩大候选池 |
 | `enable_iterative_retrieval` | 关 | 首轮缺跳时有界补查 |
 
-默认组合为「Graph + 按跳精排 + 证据链补全」。关闭任意一项都必须有明确降级路径：
+阶段 5.1 的默认组合为「Graph + 按跳精排 + 证据链补全」。关闭任意一项都必须有明确降级路径：
 
 - 关闭按跳精排 → 回到整题精排。
 - 关闭证据补全 → 不合并表头/数据行，也不回查路径边证据。
@@ -146,21 +148,23 @@ dev 只有 4 道多跳题，其中 1 题从「证据不完整」变成「完整�
 ## 6. 复现命令
 
 ```bash
-# 80 题：H 基线（Graph + provenance，证据开关全关）
-uv run python scripts/eval_retrieval.py --split all \
+# 开发集复现 H 基线（Graph + provenance，证据开关全关）
+uv run python scripts/eval_retrieval.py --split dev \
   --enable dense sparse fusion rerank graph \
   --disable query_rewrite hypothetical_document self_correction \
+    product_scope contextual_reranking graph_coverage \
     hop_aware_reranking graph_score_fusion dynamic_top_k \
     iterative_retrieval evidence_completion \
-  --output data/eval/reports/phase5_evidence/H_provenance_baseline.json
+  --output /tmp/H_provenance_dev.json
 
-# 80 题：I 推荐组合（H + 按跳精排 + 证据链补全）
-uv run python scripts/eval_retrieval.py --split all \
+# 开发集复现 I 推荐组合（H + 按跳精排 + 证据链补全）
+uv run python scripts/eval_retrieval.py --split dev \
   --enable dense sparse fusion rerank graph \
     hop_aware_reranking evidence_completion \
   --disable query_rewrite hypothetical_document self_correction \
+    product_scope contextual_reranking graph_coverage \
     graph_score_fusion dynamic_top_k iterative_retrieval \
-  --output data/eval/reports/phase5_evidence/I_hop_completion.json
+  --output /tmp/I_hop_dev.json
 ```
 
 比较单项时固定索引、题目、`GRAPH_RETRIEVAL_STRATEGY=provenance` 和上下文预算，每次只新增一个开关。

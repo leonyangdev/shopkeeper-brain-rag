@@ -29,6 +29,7 @@ export default defineConfig({
     nav: [
       { text: '快速启动', link: '/guide/quick-start' },
       { text: '架构', link: '/architecture/overview' },
+      { text: 'GraphRAG 实测', link: '/phases/phase-5-graph-ranking' },
       { text: '阶段', link: '/phases/phase-2.1' },
       { text: '源码阅读', link: '/source/reading-path' }
     ],
@@ -51,7 +52,8 @@ export default defineConfig({
             { text: 'Indexing Pipeline', link: '/architecture/indexing' },
             { text: '切片策略（v2.1）', link: '/architecture/chunking-strategy' },
             { text: '元数据设计', link: '/architecture/metadata' },
-            { text: '知识图谱', link: '/architecture/knowledge-graph' }
+            { text: '知识图谱', link: '/architecture/knowledge-graph' },
+            { text: '图谱证据怎样进入前五', link: '/architecture/graph-ranking' }
           ]
         }
       ],
@@ -85,7 +87,8 @@ export default defineConfig({
           text: '阶段 5 · 知识图谱',
           items: [
             { text: '总览与验收数据', link: '/phases/phase-5' },
-            { text: '5.1 多跳证据排序', link: '/phases/phase-5-evidence' }
+            { text: '5.1 多跳证据排序', link: '/phases/phase-5-evidence' },
+            { text: '5.2 图谱证据留存与消融', link: '/phases/phase-5-graph-ranking' }
           ]
         },
         {

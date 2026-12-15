@@ -4,7 +4,25 @@
 
 在线文档：<https://leonyangdev.github.io/shopkeeper-brain-rag/>
 
-## 当前状态
+## GraphRAG 检索实测
+
+同一批 38 份手册、2,592 段原文和 80 道评测题，每次只给生成器 5 段。新版本先根据用户明确写出的型号选手册，再为精排补充章节和有原文依据的图实体。保留整题打分结果，等子问题和互补证据选完后再截断。
+
+| 指标 | 阶段 5.1（I） | 阶段 5.2（K） |
+|---|---:|---:|
+| 68 道计分题 Recall@5 | 70.34% | **92.89%** |
+| 68 道计分题 MRR@10 | 0.5606 | **0.8318** |
+| 16 道多跳题 Recall@5 | 52.08% | **76.04%** |
+| 多跳题前五找齐全部证据 | 5/16 | **9/16** |
+| 图路命中的多跳黄金证据进入上下文 | 10/14 | **12/14** |
+
+K 的测试集 60 题中有 51 题计分，Recall@5 为 **90.52%**。全量有 12 道拒答题不计检索分。这轮没有评估答案正确率。开发集上最大增益来自选对手册，图路命中的黄金切片全部与向量候选重叠。图谱仍能影响跨路融合和证据排序。精确型号与故障码的 MRR@10 有小幅回落。
+
+- 从[回读操作为何从第 34 名回到第 2 名](docs/architecture/graph-ranking.md)理解算法与降级方式。
+- 在[阶段 5.2 实测](docs/phases/phase-5-graph-ranking.md)查看逐项消融、失败边界和复现命令。文档站提供按题型切换的交互图。
+- [报告归档与配对核验](data/eval/reports/graph_ranking/README.md)可直接读取已有 JSON。继续开发时使用 `uv run python scripts/eval_retrieval.py --split dev`，避免反复调试测试集。
+
+## 历史阶段与当前进度
 
 **阶段 0 · 工程骨架与基础设施 —— 已完成**（tag `v0`）。
 
@@ -41,7 +59,7 @@
 | E | D + 查询改写 | 66.42% | 0.5472 | 74.63% | 3.35 s |
 | F | D + HyDE | 66.42% | 0.5117 | 73.13% | 6.84 s |
 
-关键结论：稀疏召回便宜且有效（+4.73 pp）；RRF 默认没有跑赢简单交错；精排单项增益最大（+7.96 pp）但延迟约 13 倍；查询改写当前语料无收益；HyDE 对 `single_hop` 有效却让 `exact_code` 从 75.00% 掉到 45.83%。**推荐默认配置为 D**，低延迟场景用 B。完整报告见[阶段 3 · 检索增强与消融](docs/phases/phase-3.md)。
+关键结论：稀疏召回便宜且有效（+4.73 pp）；RRF 默认没有跑赢简单交错；精排单项增益最大（+7.96 pp）但延迟约 13 倍；查询改写当前语料无收益；HyDE 对 `single_hop` 有效却让 `exact_code` 从 75.00% 掉到 45.83%。**阶段 3 当时推荐配置为 D**，低延迟场景用 B。完整报告见[阶段 3 · 检索增强与消融](docs/phases/phase-3.md)。
 
 > v2.1 的 50.75% 是历史环境（MPS 查询嵌入 + 默认 ef）下的数字；A 的 55.97% 是统一到 CPU + `ef=512` 后的重新基线，**不是阶段 3 的技术增益**。阶段 3 的增量只看 A → B → C → D → E/F。
 
@@ -61,7 +79,7 @@
 
 阶段 6 交付：`orchestration/` 编排层（`AgentState` 只放原始类型 + `AgentRunContext` 承载重对象、七个独立节点、唯一条件路由、进程级 `InMemorySaver`、`build_rag_graph()`）、`RAGPipeline` 抽出 `recall` / `rank` 并支持图执行（对外接口不变、开关关闭即回退直线）、带历史与失败提示的 `rewrite_with_context`、节点级可追踪日志、评测矩阵 H 组与「平均 LLM 调用 / P95 延迟 / 拒答率」三列。
 
-阶段 6 实测：80 题 G → H 单一变量，机制全部达标（重试 ≤ 2 次、耗尽必拒答、逐节点可追踪、`thread_id` 多轮记忆生效、关闭开关行为与阶段 5 一致），但**指标未提升**：Recall@5 **69.85% → 67.65%（−2.20 pp）**，`multi_hop` 持平，`exact_code` +4.17 pp；代价为平均 LLM 调用 **0.70** 次、平均检索轮次 **1.70**、P95 **2943 → 14784 ms**、拒答率 **35%**。28 道重试题全部拒答且多轮 `top_score` 与候选数完全相同，说明瓶颈在质量判据校准与改写策略而非图结构。根因与下一步见[阶段 6 · Agentic RAG](docs/phases/phase-6.md)。后端 **323 项测试**通过。
+阶段 6 的 80 题历史对照中，机制全部达标（重试 ≤ 2 次、耗尽必拒答、逐节点可追踪、`thread_id` 多轮记忆生效、关闭开关行为与阶段 5 一致），但**指标未提升**。历史 G 组与自修正组 Recall@5 分别为 69.85% 和 67.65%，改用相同出处策略作基线后为 **69.12% → 67.65%（−1.47 pp）**，`multi_hop` 持平，`exact_code` +4.17 pp；代价为平均 LLM 调用 **0.70** 次、平均检索轮次 **1.70**、P95 **2943 → 14784 ms**、拒答率 **35%**。28 道重试题全部拒答且多轮 `top_score` 与候选数完全相同，说明瓶颈在质量判据校准与改写策略而非图结构。根因与下一步见[阶段 6 · Agentic RAG](docs/phases/phase-6.md)。后端 **323 项测试**通过。
 
 **阶段 7 · RAGAS 评测与调优 —— 已完成（含未达标项）。**
 
@@ -69,21 +87,23 @@
 
 阶段 7 实测：dev 20 题做 3 轮调优（型号一致性规则、逐句依据规则、跨资料综合变体），忠实度 **0.8131 → 0.8546**，`out_of_scope` 拒答率 **66.67% → 100%**；第三轮变体跌到 0.7875 已回退。test 60 题最终验收：忠实度 **0.7389**、上下文召回率 **0.7725**，两项未达 PLAN 目标（≥0.85 / ≥0.80），原因与后续计划见[阶段 7 实现笔记](docs/phases/phase-7.md)。后端 **336 项测试**通过。
 
-下一步：阶段 8 · 容器化编排、文档完善与收尾。
+阶段 7 后完成了[阶段 5.2 的检索改进与验收](docs/phases/phase-5-graph-ranking.md)。阶段 8 仍计划完善容器化编排。
 
 ## 快速开始
+
+已有索引时，先阅读[启用图谱](docs/guide/quick-start.md#阶段-5-图谱可选)并确认手册版本。示例配置默认关闭 Neo4j 和图谱召回。仓库只包含代码和评测归档，不含原始手册、模型权重或现成的数据库。只读指标和架构文档可以直接运行文档站。
 
 前置：Python 3.12、`uv`、Docker + Compose v2；本地已下载 BGE-M3 与 `bge-reranker-v2-m3`。Node.js 20+ / pnpm 10+ 仅在宿主机直接跑文档站时需要。完整清单见[环境准备](docs/guide/prerequisites.md)。
 
 ```bash
 uv sync                                                  # 安装后端依赖
-cp .env.example .env                                     # 配置，确认 HF_HOME 与 LLM_API_KEY
+test -f .env || cp .env.example .env                     # 保留已有连接和模型配置
 
-# 一键启动全部服务：Milvus + etcd + minio + Attu + 文档站
+# 启动基础设施。首次建图请先按快速启动文档配置 Neo4j 和图谱开关。
 docker compose -f docker-compose.infra.yml up -d
 
 uv run python scripts/check_models.py                    # 校验本地模型可加载、维度正确
-uv run python scripts/ingest.py data/raw --recreate      # 建立索引（首次需数分钟）
+uv run python scripts/ingest.py data/raw                 # 仅首次导入，已有索引可跳过
 
 # 启动后端与前端（两个终端，或 VS Code 一键启动）
 make api                                                 # http://localhost:8000/docs
@@ -109,7 +129,7 @@ VS Code 里按 `Cmd+Shift+B` 选「▶ 一键启动全栈（开发）」会并�
 
 ```bash
 uv run pytest -q                               # 全量测试（含 Milvus 集成，需容器已启动）
-uv run pytest -q tests/integration -m integration   # 只跑 Milvus 集成测试
+uv run pytest -q tests/integration -m integration   # 只跑 Milvus 与 PostgreSQL 集成测试
 uv run python scripts/check_milvus.py          # Milvus 连通性与稀疏向量支持
 uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对齐
 uv run python scripts/inspect_schema.py        # 索引结果、schema 与型号过滤检查
@@ -118,11 +138,11 @@ cd frontend && npm run typecheck && npm run build   # 前端类型与生产构�
 
 如果 Mac 上开了系统代理但代理进程未启动，gRPC / httpx 可能把 `localhost:19530` 或 LLM 域名也走代理并报 `Connection refused`。后端已默认让本机 Milvus 与 `LLM_BASE_URL` 域名绕过代理（`LLM_BYPASS_PROXY=true`）；若仍遇到连接失败，可临时去掉代理环境变量：`env -u http_proxy -u https_proxy -u all_proxy uv run pytest -q`。
 
-全部通过，说明本地环境与阶段 4 的验收结果一致。
+这些命令检查服务连通性、代码行为与构建。检索效果需要在相同索引与预算下单独验证。
 
 想在宿主机直接调文档站（而非容器）：先 `docker compose -f docker-compose.infra.yml stop docs` 让出 5173，再 `make docs-dev`，依赖需先 `cd docs && pnpm install`。
 
-停止：`docker compose -f docker-compose.infra.yml down`（加 `-v` 连数据卷一起删）。
+临时停用基础设施可运行 `docker compose -f docker-compose.infra.yml stop`，保留已有数据卷。
 
 详细步骤、手动逐项启动与端口冲突排查见[快速启动文档](docs/guide/quick-start.md)，或本地跑起来后看 <http://localhost:5173/guide/quick-start>。
 
@@ -131,6 +151,8 @@ cd frontend && npm run typecheck && npm run build   # 前端类型与生产构�
 - [文档站](docs/index.md) —— 快速启动、架构说明、源码阅读指引（`make docs-dev` 本地预览）
 - [阶段 7 · RAGAS 评测](docs/phases/phase-7.md) —— 四项指标口径、三轮调优记录与 test 验收结果
 - [阶段 6 · Agentic RAG](docs/phases/phase-6.md) —— 自修正闭环、质量判据设计与 G→H 实测结果（含负结果分析）
+- [阶段 5.2 · 图谱证据留存与消融](docs/phases/phase-5-graph-ranking.md) —— 80 题验收、分组对照与复现方法
+- [图谱证据排序](docs/architecture/graph-ranking.md) —— 六个阶段的名次、代码入口与证据流失排查
 - [阶段 5 · 知识图谱](docs/phases/phase-5.md) —— schema、抽取流程、三路召回与 A~G 验收数据
 - [知识图谱架构](docs/architecture/knowledge-graph.md) —— 封闭 schema、锚点、缓存与降级的设计取舍
 - [阶段 4 · API 与前端](docs/phases/phase-4.md) —— 接口契约、SSE 协议、文档管理与前端联调
@@ -165,49 +187,27 @@ src/shopkeeper_brain/
 frontend/            Next.js 16 前端（对话 / 文档管理 / 检索调试）
 ```
 
-阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；阶段 3 已实现 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/`、`query/`，索引阶段开始写入稀疏向量；阶段 4 已实现 `api/`（FastAPI、SSE 适配、文档管理）与 `frontend/`；阶段 5 已实现 `knowledge_graph/` 全链路（schema、LLM 抽取、实体链接、持久化包装）、`storage/neo4j_store.py` 与 `retrieval/graph.py`，索引阶段写图并回填 `entity_ids`，自修正留到阶段 6；阶段 6 新增 `orchestration/` 自修正状态图；阶段 7 新增 `evaluation/ragas_runner.py` 与 `scripts/evaluate.py`，补齐生成质量评测。
+阶段 1 已实现 `parsing/`、`chunking/`、`embedding/`、`storage/`（Milvus）与 `pipeline/indexing.py`；阶段 2 已实现 `retrieval/`（稠密）、`generation/`、`knowledge_graph/augmenter.py`、`pipeline/rag.py` 与 `evaluation/`；阶段 2.1 新增 MinerU 解析、`best_practice` 切片、`image_processing/` 与 `pipeline/image_enrichment.py`；阶段 3 已实现 `retrieval/sparse.py`、`retrieval/fusion/`、`rerank/`、`query/`，索引阶段开始写入稀疏向量；阶段 4 已实现 `api/`（FastAPI、SSE 适配、文档管理）与 `frontend/`；阶段 5 已实现 `knowledge_graph/` 全链路（schema、LLM 抽取、实体链接、持久化包装）、`storage/neo4j_store.py` 与 `retrieval/graph.py`，索引阶段写图并回填 `entity_ids`。阶段 6 新增 `orchestration/` 自修正状态图；阶段 7 新增 `evaluation/ragas_runner.py` 与 `scripts/evaluate.py`，补齐生成质量评测。
 
 ## 检索评测常用命令
 
-评测数据有生成顺序：**标注 → 检索基线 → 消融矩阵 →（可选）生成判定**，跳步会直接报错。
+`data/eval/retrieval_set.jsonl` 已包含黄金切片映射。只改检索和排序时可直接评测。已启用 Neo4j、图谱召回与原文出处策略的环境可用以下命令，检查输出的开关、指纹和候选上限。
 
 ```bash
-# 端到端问答（答案 + 页码引用）
-uv run python scripts/query.py "在 CB304n 的管理页面，怎么把现在的配置另存成文件？"
+# 只跑开发集。关闭这三项后，检索评测只需要本地模型和已建好的索引。
+uv run python scripts/eval_retrieval.py --split dev --top-k 20 \
+  --disable query_rewrite hypothetical_document self_correction \
+  --output /tmp/graph-ranking-dev.json
 
-# 1. 生成黄金 chunk 标注（零 LLM 成本；产物 retrieval_set.jsonl）
-uv run python scripts/annotate_eval_set.py
-
-# 2. 生成 v2.0 稠密基线报告（依赖上一步的 retrieval_set.jsonl）
-uv run python scripts/eval_retrieval.py \
-  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
-  --output data/eval/reports/baseline_phase2.json
-
-# 2.1 生成 v2.1 同题集报告（同一批 67 题）
-uv run python scripts/eval_retrieval.py \
-  --ids-file data/eval/annotation/v2_scored_ids.txt \
-  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction \
-  --output data/eval/reports/v2.1_common67.json
-
-# 2.2 旧索引首次启用稀疏召回：回填 sparse_vector（不重新解析/切片）
-uv run python scripts/backfill_sparse_vectors.py
-
-# 2.3 阶段 3 A~F 消融矩阵（CPU 查询嵌入保证可复现，MPS 精排保证速度）
-EMBEDDING_DEVICE=cpu RERANK_DEVICE=mps \
-uv run python scripts/eval_retrieval.py --matrix \
-  --ids-file data/eval/annotation/v2_scored_ids.txt \
-  --top-k 20 \
-  --output-dir data/eval/reports/phase3
-
-# 2.4 生成趋势图数据（trend.csv / trend.json）
-uv run python scripts/build_trend_report.py
-
-# 3. 生成质量人工判定辅助（可选；会调用云端 LLM 并产生费用）
-uv run python scripts/eval_generation.py --split dev \
-  --disable sparse fusion rerank query_rewrite hypothetical_document graph self_correction
+# 只关闭图谱证据覆盖，检查精排后的互补原文有没有变化。
+uv run python scripts/eval_retrieval.py --split dev --top-k 20 \
+  --disable query_rewrite hypothetical_document self_correction graph_coverage \
+  --output /tmp/graph-ranking-no-coverage-dev.json
 ```
 
-`data/eval/` 下有两类文件，删除前务必区分：`dataset_v1.jsonl`（题目母本）与 `annotation/known_gaps.json`（人工复核结论）是**手工资产，脚本无法重建**；其余 `retrieval_set.jsonl`、`annotation/pooling_audit.jsonl`、`reports/*.json`、`generation/*` 都是生成物，可删后按上面顺序重跑。完整重建步骤、前置条件与常见报错见 [data/eval/README.md](data/eval/README.md#删除后如何重建按顺序执行)。
+复现 K 的完整环境变量与参数见[阶段 5.2](docs/phases/phase-5-graph-ranking.md)。在检索调试页打开「使用检索评测预算」，关闭生成和上面三个 LLM 开关，点击图谱召回节点复查原文名次。若开关指纹相同却排名不同，先到「问题」节点核对各路深度。
+
+评测集、标注和历史报告都要保留。只有更换索引才需要重新映射黄金切片，具体流程见[评测集说明](data/eval/README.md)。配置冻结后可通过 `--split all --report-splits` 完成一次验收，同时得到开发集和测试集的分表。
 
 ## 术语
 

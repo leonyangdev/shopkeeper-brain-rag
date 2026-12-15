@@ -48,6 +48,8 @@ uv run python scripts/check_models.py
 
 ### 4. 建立索引
 
+先启动下文的基础设施。需要 GraphRAG 时，在首次建库前完成[图谱配置](#阶段-5-图谱-可选)。已有同版索引的环境请跳过重建。以下示例适用于空库或明确需要重建的环境。
+
 ```bash
 uv run python scripts/ingest.py data/raw --recreate
 ```
@@ -124,7 +126,7 @@ docker compose -f docker-compose.infra.yml logs -f milvus
 
 ### 终端 2 · 后端 API
 
-> 阶段 4 完成后可用，当前仓库还没有 `api/` 目录。
+在仓库根目录运行以下命令。
 
 ```bash
 uv run uvicorn shopkeeper_brain.api.app:app --reload --host 0.0.0.0 --port 8000
@@ -134,10 +136,10 @@ uv run uvicorn shopkeeper_brain.api.app:app --reload --host 0.0.0.0 --port 8000
 
 ### 终端 3 · 前端
 
-> 阶段 8 完成后可用，当前仓库还没有 `frontend/` 目录。
+安装锁定版本后启动 Next.js。调试页用于跟踪单次检索，指标页读取已归档的评测结果。
 
 ```bash
-cd frontend && npm run dev
+cd frontend && npm ci && npm run dev
 ```
 
 ### 终端 4 · 文档站
@@ -154,7 +156,7 @@ make docs-dev                                          # 前台运行，Ctrl+C �
 ## 发布到 GitHub Pages
 
 文档站由 `.github/workflows/docs-pages.yml` 自动发布：推送到 `main` 且改动
-`docs/**` 或工作流文件时触发，也可以到 Actions 页面手动运行。
+`docs/**`、`data/eval/reports/graph_ranking/**` 或工作流文件时触发，也可以到 Actions 页面手动运行。
 
 首次启用需要在仓库 **Settings → Pages → Build and deployment** 把 Source
 设为 **GitHub Actions**。之后每次发布完成，地址是：
@@ -177,7 +179,8 @@ fork 后，写死的前缀会让所有资源 404。
 | 9001 | MinIO | 对象存储控制台 |
 | 8001 | Attu | Milvus Web 管理界面 |
 | 8000 | 后端 API | 阶段 4 起 |
-| 3000 | 前端 | 阶段 8 起 |
+| 3000 | 前端 | [检索调试](http://localhost:3000/debug) · [指标看板](http://localhost:3000/metrics) |
+| 7474 / 7687 | Neo4j | Browser 与 Bolt |
 | 5173 | 文档站 | VitePress |
 
 ## Attu 管理界面
@@ -196,7 +199,7 @@ fork 后，写死的前缀会让所有资源 404。
 
 ```bash
 uv run pytest -q                    # 单元测试（日志默认实时输出）
-uv run pytest -q tests/integration -m integration   # Milvus 集成测试（需容器已启动）
+uv run pytest -q tests/integration -m integration   # Milvus 与 PostgreSQL 集成测试（需容器已启动）
 uv run python scripts/check_milvus.py      # Milvus 连通性与稀疏向量支持
 uv run python scripts/verify_eval_doc_ids.py   # 文档 ID 与评测集是否对齐
 uv run python scripts/inspect_schema.py    # 索引结果与 schema 检查
@@ -215,41 +218,47 @@ uv run python scripts/inspect_schema.py    # 索引结果与 schema 检查
 uv run python scripts/backfill_sparse_vectors.py
 ```
 
-跑 A~F 六组单一变量实验。查询嵌入固定 CPU 以消除 MPS 浮点抖动，精排继续用
-MPS 保证速度：
+下面用开发集复查 A 到 F 的旧消融矩阵。显式指定组名，避免额外执行图谱和自修正组。E 与 F 会调用大模型，若只验证本地检索，可以删去这两个组名。
 
 ```bash
 EMBEDDING_DEVICE=cpu RERANK_DEVICE=mps \
-uv run python scripts/eval_retrieval.py --matrix \
-  --ids-file data/eval/annotation/v2_scored_ids.txt \
-  --top-k 20 \
-  --output-dir data/eval/reports/phase3
-
-uv run python scripts/build_trend_report.py
+uv run python scripts/eval_retrieval.py --split dev --matrix \
+  --groups A_dense_baseline,B_sparse,C_rrf,D_rerank,E_query_rewrite,F_hyde \
+  --top-k 20 --output-dir /tmp/phase3-dev
 ```
 
-产物在 `data/eval/reports/phase3/`：六组原始 JSON、`matrix_summary.md/json`、
-`trend.csv/json`。没有 GPU/MPS 时把 `RERANK_DEVICE` 改成 `cpu` 即可，指标不变
-但精排会明显变慢。
+输出目录包含各组 JSON 和矩阵汇总。没有 MPS 时可把 `RERANK_DEVICE` 改成 `cpu`。跨设备比较时应检查名次差异，开发集与历史 67 题的分数也应分开阅读。
 
 ## 阶段 5 图谱（可选）
 
-默认 `NEO4J_ENABLED=false`，不启图也能跑通两路召回。要验证三路召回与 G 组实验：
+默认 `NEO4J_ENABLED=false`，只运行向量召回也能使用手册范围和精排语境。验证 GraphRAG 需要已有可查询的图谱，并且图谱的出处能对应当前 Milvus 切片。先启动 Neo4j。
 
 ```bash
-# 1. 启动 Neo4j：7687 是 Bolt，7474 是 Neo4j Browser（默认口令 shopkeeperbrain）
 docker compose -f docker-compose.infra.yml up -d neo4j
-
-# 2. 在 .env 打开开关
-#    NEO4J_ENABLED=true
-#    ENABLE_GRAPH_RECALL=true
-
-# 3. 重建索引：会调用 LLM 抽取实体，产生少量费用
-uv run python scripts/ingest.py data/raw --recreate
-
-# 4. 跑 A~G 矩阵（NEO4J_ENABLED=true 时报告写到 data/eval/reports/phase5）
-uv run python scripts/eval_retrieval.py --matrix
 ```
+
+在 `.env` 中设定以下选项。目录匹配、精排语境和图谱覆盖都有独立开关。
+
+```dotenv
+NEO4J_ENABLED=true
+ENABLE_GRAPH_RECALL=true
+GRAPH_RETRIEVAL_STRATEGY=provenance
+ENABLE_PRODUCT_SCOPE=true
+ENABLE_CONTEXTUAL_RERANKING=true
+ENABLE_GRAPH_COVERAGE=true
+ENABLE_HOP_AWARE_RERANKING=true
+ENABLE_EVIDENCE_COMPLETION=true
+```
+
+新环境先开启图存储再建立索引。默认 `GRAPH_EXTRACT_STRATEGY=rules` 使用本地规则，选择 `llm` 才会调用模型抽取图谱，图片增强的费用另计。已有可用索引可直接查询。切勿为了试用排序而执行 `--recreate`，它会删除并重建集合。
+
+```bash
+uv run python scripts/eval_retrieval.py --split dev --top-k 20 \
+  --disable query_rewrite hypothetical_document self_correction \
+  --output /tmp/graph-ranking-dev.json
+```
+
+[调试页](http://localhost:3000/debug)打开「使用检索评测预算」，稠密深度填 20。只查检索时关掉生成、查询改写、HyDE 和自修正。执行后先点击「问题」核对各路预算，再点开图谱召回节点，确认同一段的图路、融合、送评、整题、最终与上下文位置。在[图谱证据留存报告](/phases/phase-5-graph-ranking)可直接查看已归档的对照，无需调用模型。
 
 图谱规模可直接在 Neo4j Browser 里查：
 
