@@ -85,7 +85,9 @@ def build_report(
             或「开启 MinerU」；不记录这些，两次报告就没法解释差异来源。
 
     Returns:
-        可直接 JSON 序列化的报告字典。
+        可直接 JSON 序列化的报告字典。graph_gold_retention 分别汇总整体和
+        多跳题的图谱黄金证据留存。缺少上下文记录、最终榜深度不足或分母为零
+        时，无法确定的统计量为 None。空题集和没有图路命中均可安全汇总。
     """
     overall = aggregate_metrics(outcomes)
     by_dimension = aggregate_by_dimension(outcomes)
@@ -96,11 +98,12 @@ def build_report(
             dimension_counts.get(outcome.dimension, 0) + 1
         )
 
-    # 图谱路的独立贡献无法从整体 Recall 中看出来：图谱可能只是重复召回了
-    # 向量已命中的切片。单独统计「有多少题图谱路有结果、平均带回多少条
-    # 关系链」，才能判断这一路的真实价值。
+    # 图谱活跃度包括拒答题。黄金证据留存只看有标注的题，且可能与向量路重叠，
+    # 因此图谱的独立增益仍需通过开关消融验证。
     graph_outcomes = [outcome for outcome in outcomes if outcome.graph_candidates > 0]
     graph_paths_total = sum(outcome.graph_paths for outcome in outcomes)
+    scoped = [outcome for outcome in outcomes if outcome.scoped_doc_ids]
+    verifiable = [o for o in scoped if o.is_scored and o.expected_doc_ids]
     multi_hop = [
         outcome
         for outcome in outcomes
@@ -152,6 +155,19 @@ def build_report(
             ),
             "paths_total": graph_paths_total,
         },
+        "graph_gold_retention": {
+            "overall": _graph_gold_retention(outcomes, top_k),
+            "multi_hop": _graph_gold_retention(multi_hop, top_k),
+        },
+        "product_scope": {
+            "questions_scoped": len(scoped),
+            "questions_verifiable": len(verifiable),
+            # 多手册题要求全部保留。仅命中其中一本也可能导致后续步骤找不齐。
+            "questions_excluding_gold_docs": sum(
+                not set(o.expected_doc_ids).issubset(o.scoped_doc_ids)
+                for o in verifiable
+            ),
+        },
         "self_correction": _self_correction_section(outcomes),
         "multi_hop_evidence": {
             "complete_context_questions": sum(
@@ -182,6 +198,7 @@ def build_report(
                             ("graph", outcome.graph_chunk_ids),
                             ("fusion", outcome.fused_chunk_ids),
                             ("rerank_input", outcome.rerank_input_chunk_ids),
+                            ("semantic", outcome.semantic_chunk_ids or ()),
                             ("final", outcome.retrieved_chunk_ids),
                             ("context", outcome.context_ids or ()),
                         )
@@ -193,6 +210,88 @@ def build_report(
                 for outcome in multi_hop
             ],
         },
+    }
+
+
+def _graph_gold_retention(
+    outcomes: list[QueryOutcome], top_k: int
+) -> dict[str, int | float | None]:
+    """追踪同一批图谱黄金切片，定位它们在排序过程中从哪里流失。
+
+    每题内按切片去重，跨题按「题目、切片」计数。图路 Recall 对题目取平均，
+    精排留存率按切片合计，后者回答的是送去精排的图谱证据能保住多少条。
+    最终榜还经过按跳排序等处理，不能把前五之外的损失全部归因于精排模型。
+    """
+    scored = [outcome for outcome in outcomes if outcome.is_scored]
+    gold_chunks = graph_hits = fused_hits = rerank_input_hits = 0
+    top_5_hits = context_hits = lost = 0
+    graph_only_hits = graph_only_top_5 = 0
+    semantic_hits = recovered = displaced = 0
+    vectors_known = semantic_known = True
+    recall_sum = 0.0
+    for outcome in scored:
+        gold = set(outcome.expected_chunk_ids)
+        graph = gold.intersection(outcome.graph_chunk_ids)
+        rerank_input = graph.intersection(outcome.rerank_input_chunk_ids)
+        top_5 = graph.intersection(outcome.retrieved_chunk_ids[:5])
+        # 图路命中与图路独有命中要分开。两个向量检索器均未找回时，
+        # 才能说这条证据是图路补进候选池的，排序收益仍需另做消融。
+        if outcome.vector_chunk_ids is not None:
+            unique = graph.difference(outcome.vector_chunk_ids)
+            graph_only_hits += len(unique)
+            graph_only_top_5 += len(unique & top_5)
+        elif graph:
+            vectors_known = False
+        # 只比较实际接受整题打分的候选。按题计算双向差集，才能识别
+        # 「救回一条，又挤掉一条」的情况，即便两阶段的总数完全相同。
+        if outcome.semantic_chunk_ids is not None:
+            semantic = rerank_input.intersection(outcome.semantic_chunk_ids[:5])
+            semantic_hits += len(semantic)
+            recovered += len((rerank_input & top_5) - semantic)
+            displaced += len(semantic - top_5)
+        elif rerank_input:
+            semantic_known = False
+        gold_chunks += len(gold)
+        graph_hits += len(graph)
+        recall_sum += len(graph) / len(gold)
+        fused_hits += len(graph.intersection(outcome.fused_chunk_ids))
+        rerank_input_hits += len(rerank_input)
+        top_5_hits += len(top_5)
+        # 关闭精排时图证据也可能直接进入前五，不能用两阶段总数相减。
+        lost += len(rerank_input - top_5)
+        # 补全证据组可能改变实际送入生成器的内容，不能用最终榜前五代替。
+        context_hits += len(graph.intersection(outcome.context_ids or ()))
+
+    # 脚本按 top_k 截断最终榜。只保存了前三名时，无法判定第四、五名是否保留。
+    semantic_known = semantic_known and rerank_input_hits > 0
+    return {
+        "questions_scored": len(scored),
+        "gold_chunks": gold_chunks,
+        "graph_hits": graph_hits,
+        "graph_only_hits": graph_only_hits if vectors_known else None,
+        "graph_only_top_5_hits": (
+            graph_only_top_5 if vectors_known and top_k >= 5 else None
+        ),
+        "graph_recall_macro": round(recall_sum / len(scored), 4) if scored else None,
+        "fused_hits": fused_hits,
+        "rerank_input_hits": rerank_input_hits,
+        "semantic_top_5_hits": semantic_hits if semantic_known else None,
+        "recovered_after_semantic_at_5": (
+            recovered if semantic_known and top_k >= 5 else None
+        ),
+        "lost_after_semantic_at_5": (
+            displaced if semantic_known and top_k >= 5 else None
+        ),
+        "top_5_hits": top_5_hits if top_k >= 5 else None,
+        "rerank_input_lost_at_5": lost if top_k >= 5 else None,
+        "rerank_input_retention_at_5_micro": (
+            round((rerank_input_hits - lost) / rerank_input_hits, 4)
+            if top_k >= 5 and rerank_input_hits
+            else None
+        ),
+        "context_hits": (
+            context_hits if all(o.context_ids is not None for o in scored) else None
+        ),
     }
 
 

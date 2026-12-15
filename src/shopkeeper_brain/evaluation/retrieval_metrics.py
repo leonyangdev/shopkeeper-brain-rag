@@ -35,6 +35,9 @@ class QueryOutcome:
         graph_candidates: 图谱一路召回的候选数。0 表示本路无命中或未启用。
         graph_paths: 图谱一路带回的关系链条数，用于评估图谱是否真的提供了
             可解释的多跳信息，而不只是碰巧命中了向量也能召回的内容。
+        vector_chunk_ids: 稠密和稀疏两路候选的并集，用于分辨图路独有的命中。
+        semantic_chunk_ids: 整题精排的原始顺序，尚未经过按跳排序或证据选择。
+            未记录或模型未成功执行时为 None，避免将缺失数据当作零命中。
     """
 
     question_id: str
@@ -60,6 +63,11 @@ class QueryOutcome:
     attempts: int = 1
     refused: bool = False
     context_quality: float = 0.0
+    vector_chunk_ids: tuple[str, ...] | None = None
+    semantic_chunk_ids: tuple[str, ...] | None = None
+    # 这两个字段仅在出分阶段比较。题目的黄金文档不能参与检索范围的推导。
+    scoped_doc_ids: tuple[str, ...] = ()
+    expected_doc_ids: tuple[str, ...] = ()
 
     @property
     def is_scored(self) -> bool:

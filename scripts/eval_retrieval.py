@@ -6,16 +6,16 @@
 在分层中的位置：脚本入口，同时充当组合根。
 
 用法：
-    # 全量评测：跑评测集全部题目，报告写到 EVAL_REPORT_DIR/retrieval_all_<指纹>.json
-    uv run python scripts/eval_retrieval.py
     # 只跑 dev 20 题：调试用，可反复跑，不要求 80 题完整分布
     uv run python scripts/eval_retrieval.py --split dev
+    # 配置冻结后一次检索，按 all、dev、test 三种口径汇总同一批结果
+    uv run python scripts/eval_retrieval.py --split all --report-splits
     # 冒烟：只跑前 5 题，先确认检索链路能跑通
-    uv run python scripts/eval_retrieval.py --limit 5
-    # 关掉阶段 2 尚未实现的精排开关，并把召回深度改为 10
-    uv run python scripts/eval_retrieval.py --disable rerank --top-k 10
+    uv run python scripts/eval_retrieval.py --split dev --limit 5
+    # 只关闭精排开关，在相同召回深度下观察原始顺序
+    uv run python scripts/eval_retrieval.py --split dev --disable rerank
     # 指定报告路径，便于阶段对比时并排保存两份结果
-    uv run python scripts/eval_retrieval.py --output data/eval/reports/baseline_phase2.json
+    uv run python scripts/eval_retrieval.py --split dev --output /tmp/retrieval-dev.json
     # 只评测指定题号（用于跨版本同题集对比）；每行一个题号，# 开头为注释
     uv run python scripts/eval_retrieval.py --ids-file data/eval/annotation/v2_scored_ids.txt
     # 跳过预热：首次模型加载会计入延迟，只有在乎冷启动耗时时才这样用
@@ -30,8 +30,8 @@
         --enable self_correction --agentic max_retry=1 context_quality_threshold=0.5
 
 设计要点：
-- **为什么评测不构造 LLM**：检索指标是零成本的，应该每改一处就重跑。
-  若评测依赖 LLM 客户端，不仅慢，还会在没配置密钥时无法运行。
+- **检索指标本身不需要裁判模型**。开启改写、HyDE 或自修正仍可能在
+  检索过程中调用 LLM。调试本地组合时应显式关闭这三项。
 - **为什么先跑一次预热查询**：第一次调用要加载 BGE-M3（数秒），
   把它计入延迟会让 p95 毫无意义。预热结果单独丢弃，不写入指标。
 - **为什么报告默认名带配置指纹**：同一套代码跑不同开关组合时，
@@ -39,6 +39,7 @@
 """
 
 import argparse
+import hashlib
 import json
 import sys
 import time
@@ -186,6 +187,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="评测划分。dev 调试用，test 固定配置后只跑一次",
     )
     parser.add_argument(
+        "--report-splits",
+        action="store_true",
+        help="仅适用于单组全量验收。用相同结果额外写出 .dev.json 和 .test.json",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=None,
@@ -259,7 +265,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="跳过预热查询（首次模型加载会计入延迟）",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.top_k < 1:
+        parser.error("--top-k 必须为正整数")
+    if args.report_splits and (
+        args.split != "all" or args.matrix or args.limit is not None or args.ids_file
+    ):
+        parser.error("--report-splits 仅适用于未筛选的单组 --split all 评测")
+    return args
 
 
 def parse_agentic_overrides(pairs: list[str]) -> dict[str, str]:
@@ -364,6 +377,11 @@ def run_evaluation(
         elapsed_ms = (time.perf_counter() - started) * 1000
         retrieved = state.ranked_chunk_ids[:top_k]
         graph_chunks = state.recall_results.get(RecallSource.GRAPH, ())
+        vector_ids = dict.fromkeys(
+            chunk.chunk_id
+            for source in (RecallSource.DENSE, RecallSource.SPARSE)
+            for chunk in state.recall_results.get(source, ())
+        )
         outcomes.append(
             QueryOutcome(
                 question_id=question.question_id,
@@ -374,8 +392,12 @@ def run_evaluation(
                 graph_candidates=len(graph_chunks),
                 graph_paths=sum(len(chunk.graph_paths or ()) for chunk in graph_chunks),
                 graph_chunk_ids=tuple(chunk.chunk_id for chunk in graph_chunks),
+                vector_chunk_ids=tuple(vector_ids),
                 fused_chunk_ids=state.fused_chunk_ids,
                 rerank_input_chunk_ids=state.rerank_input_chunk_ids,
+                semantic_chunk_ids=state.semantic_chunk_ids,
+                scoped_doc_ids=state.scoped_doc_ids,
+                expected_doc_ids=question.expected_doc_ids,
                 context_ids=tuple(chunk.chunk_id for chunk in state.contexts),
                 evidence_iteration_queries=state.evidence_iteration_queries,
                 evidence_completed_chunks=state.evidence_completed_chunks,
@@ -853,6 +875,13 @@ def main(argv: list[str] | None = None) -> int:
             args.split == "all" and args.limit is None and args.ids_file is None
         ),
     )
+    # 如果有题被漏分组，分组报告加起来会与全量结果对不上。先校验再调用
+    # 检索器，避免评完测试集才发现需要返工。
+    if args.report_splits and {question.split for question in selected} != {
+        "dev",
+        "test",
+    }:
+        raise SystemExit("--report-splits 要求完整的 dev 与 test 划分")
 
     if args.matrix:
         if args.output is not None:
@@ -875,25 +904,40 @@ def main(argv: list[str] | None = None) -> int:
         pipeline.retrieve("预热查询")
     outcomes = run_evaluation(pipeline, selected, top_k=args.top_k)
 
-    report = build_report(
-        eval_set_path=eval_path,
-        split=args.split,
-        ablation=pipeline.ablation,
-        agentic=pipeline.agentic,
-        outcomes=outcomes,
-        top_k=args.top_k,
-        annotation_gaps=build_annotation_gaps(selected),
-        pipeline_config=build_pipeline_config(
-            settings,
-            top_k=args.top_k,
-            ids_file=args.ids_file,
-        ),
-    )
     output = args.output or (
         settings.eval_report_dir / f"retrieval_{args.split}_"
         f"{config_fingerprint(pipeline.ablation, pipeline.agentic)}.json"
     )
-    write_report(output, report)
+    pipeline_config = build_pipeline_config(
+        settings, top_k=args.top_k, ids_file=args.ids_file
+    )
+    pipeline_config["eval_set_sha256"] = hashlib.sha256(
+        eval_path.read_bytes()
+    ).hexdigest()
+
+    def summarize(split: str, path: Path) -> dict[str, object]:
+        """按题号从同一轮结果汇总，避免为拿分组指标再次访问测试集。"""
+        subset = [q for q in selected if split == "all" or q.split == split]
+        ids = {q.question_id for q in subset}
+        report = build_report(
+            eval_set_path=eval_path,
+            split=split,
+            ablation=pipeline.ablation,
+            agentic=pipeline.agentic,
+            outcomes=[item for item in outcomes if item.question_id in ids],
+            top_k=args.top_k,
+            annotation_gaps=build_annotation_gaps(subset),
+            pipeline_config=pipeline_config,
+        )
+        write_report(path, report)
+        return report
+
+    report = summarize(args.split, output)
+    if args.report_splits:
+        for split in ("dev", "test"):
+            path = output.with_suffix(f".{split}.json")
+            summarize(split, path)
+            print(f"{split} 分组报告已写入：{path}")
 
     print()
     print(format_console_table(report))
