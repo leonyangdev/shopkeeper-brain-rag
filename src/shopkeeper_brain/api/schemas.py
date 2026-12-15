@@ -469,6 +469,19 @@ class RetrievedChunkData(BaseModel):
     graph_paths: list[str] = Field(default_factory=list)
 
 
+class RetrievalQuestion(BaseModel):
+    """调试页可供选择的题面，严格限制向浏览器公开的字段。
+
+    题型和划分只帮助人选题。检索仍只接收可编辑的问题正文，避免标准答案、
+    黄金文档和切片 ID 进入提示词或影响检索范围。
+    """
+
+    id: str
+    question: str
+    dimension: str
+    split: str
+
+
 class RetrieveRequest(BaseModel):
     """检索调试请求。"""
 

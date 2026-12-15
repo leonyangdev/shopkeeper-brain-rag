@@ -1,7 +1,7 @@
 """检索调试路由。
 
-职责：返回分路召回、融合排序与
-最终上下文的完整明细，供调试页定位「为什么这条没被召回」。
+职责：提供可选的评测题面，返回分路召回、融合排序与最终上下文的完整明细，
+供调试页定位「为什么这条没被召回」。
 
 在分层中的位置：api/ 路由层。
 
@@ -23,10 +23,11 @@ from shopkeeper_brain.api.deps import (
     resolve_ablation,
     resolve_agentic,
 )
-from shopkeeper_brain.api.errors import ok
+from shopkeeper_brain.api.errors import ApiError, ok
 from shopkeeper_brain.api.schemas import (
     ApiResponse,
     ErrorResponse,
+    RetrievalQuestion,
     RetrieveData,
     RetrieveRequest,
     RetrieveStreamRequest,
@@ -35,6 +36,8 @@ from shopkeeper_brain.api.serializers import chunk_to_data
 from shopkeeper_brain.api.stream.trace import retrieval_trace_stream
 from shopkeeper_brain.config.settings import Settings
 from shopkeeper_brain.core.ablation import AblationConfig, config_fingerprint
+from shopkeeper_brain.evaluation.dataset import load_eval_set
+from shopkeeper_brain.exceptions import EvaluationError
 from shopkeeper_brain.pipeline.budget import RetrievalBudget
 from shopkeeper_brain.utils.logging import get_logger, get_trace_id
 
@@ -49,6 +52,51 @@ _SSE_HEADERS = {
     # 画布就失去了「逐步点亮」的意义。
     "X-Accel-Buffering": "no",
 }
+
+
+@router.get(
+    "/questions",
+    response_model=ApiResponse[list[RetrievalQuestion]],
+    summary="列出检索调试题目",
+    responses={
+        404: {"model": ErrorResponse, "description": "未配置可用的评测集"},
+        503: {"model": ErrorResponse, "description": "评测集暂时不可读"},
+    },
+)
+def list_retrieval_questions(container: ApiContainer = Depends(get_container)) -> dict:
+    """按评测集原顺序返回选题所需的四个字段，无需加载检索模型。
+
+    Args:
+        container: 从当前服务配置读取评测集位置，保证页面与评测脚本同源。
+
+    Returns:
+        统一响应壳中的题号、题面、题型和开发集或测试集标记。仅选题不触发检索。
+
+    Raises:
+        ApiError: 评测集缺失或内容异常。前端仍可手工输入问题。
+    """
+    path = container.settings.eval_set_path
+    if not path.is_file():
+        raise ApiError(
+            "QUESTIONS_NOT_FOUND", "未找到评测题库，请检查 EVAL_SET_PATH", 404
+        )
+    try:
+        questions = load_eval_set(path)
+    except (OSError, UnicodeError, EvaluationError) as error:
+        # 解析错误可能包含文件路径或标注内容。浏览器只需要知道可以重试。
+        logger.warning("调试题库读取失败", error_type=type(error).__name__)
+        raise ApiError("QUESTIONS_UNAVAILABLE", "评测题库暂时不可用", 503) from error
+    return ok(
+        [
+            RetrievalQuestion(
+                id=item.question_id,
+                question=item.question,
+                dimension=item.dimension,
+                split=item.split,
+            ).model_dump()
+            for item in questions
+        ]
+    )
 
 
 def _resolve_budget(

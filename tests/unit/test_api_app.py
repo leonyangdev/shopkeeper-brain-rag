@@ -330,6 +330,59 @@ def test_chat_streams_ui_message_protocol(client: TestClient) -> None:
     assert citations[0]["page_no"] == 3
 
 
+def test_debug_questions_expose_only_the_prompt_and_filter_labels(
+    tmp_path: Path,
+) -> None:
+    """读配置指定的题库，保留文件顺序，不能把黄金答案或证据泄露给调试页。"""
+    path = tmp_path / "questions.jsonl"
+    options = [
+        {
+            "id": "q002",
+            "dimension": "multi_hop",
+            "split": "dev",
+            "question": "如何保存和导出？",
+        },
+        {
+            "id": "q001",
+            "dimension": "out_of_scope",
+            "split": "test",
+            "question": "有其他规格吗？",
+        },
+    ]
+    private = {
+        "reference_answer": "仅允许评分时使用",
+        "expected_doc_ids": ["doc"],
+        "expected_chunk_ids": ["chunk"],
+        "expected_facts": ["fact"],
+    }
+    path.write_text(
+        "\n".join(json.dumps({**row, **private}) for row in options), encoding="utf-8"
+    )
+    settings = Settings(_env_file=None, eval_set_path=path)
+    with TestClient(create_app(settings, container=FakeContainer(settings))) as client:
+        response = client.get("/api/v1/retrieve/questions")
+    assert response.status_code == 200
+    assert response.json()["data"] == options
+
+
+def test_unavailable_question_bank_does_not_block_manual_input(tmp_path: Path) -> None:
+    """题库是辅助输入。文件缺失、格式错误都不能阻断独立的手写检索。"""
+    path = tmp_path / "missing.jsonl"
+    settings = Settings(_env_file=None, eval_set_path=path)
+    with TestClient(create_app(settings, container=FakeContainer(settings))) as client:
+        url = "/api/v1/retrieve/questions"
+        assert client.get(url).status_code == 404
+        path.write_text("bad json", encoding="utf-8")
+        response = client.get(url)
+        assert response.status_code == 503
+        assert response.json()["code"] == "QUESTIONS_UNAVAILABLE"
+        assert str(path) not in response.text
+        assert (
+            client.post("/api/v1/retrieve", json={"query": "手工问题"}).status_code
+            == 200
+        )
+
+
 def test_retrieve_reports_evaluation_budget(client: TestClient) -> None:
     """普通 JSON 请求也能复现脚本预算，非法模式不能静默回退到统一深度。"""
     url = "/api/v1/retrieve"
