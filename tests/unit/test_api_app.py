@@ -186,9 +186,7 @@ class FakeContainer:
         self.pipeline = FakePipeline()
         self.closed = False
 
-    def build_rag_pipeline(
-        self, ablation=None, *, top_k: int | None = None, agentic=None
-    ):
+    def build_rag_pipeline(self, ablation=None, *, budget=None, agentic=None):
         return self.pipeline
 
     def close(self) -> None:
@@ -332,6 +330,20 @@ def test_chat_streams_ui_message_protocol(client: TestClient) -> None:
     assert citations[0]["page_no"] == 3
 
 
+def test_retrieve_reports_evaluation_budget(client: TestClient) -> None:
+    """普通 JSON 请求也能复现脚本预算，非法模式不能静默回退到统一深度。"""
+    url = "/api/v1/retrieve"
+    body = {"query": "如何安装内存？", "top_k": 3}
+    settings = get_settings()
+    response = client.post(url, json={**body, "budget_mode": "evaluation"})
+    assert response.status_code == 200
+    budget = response.json()["data"]["retrieval_budget"]
+    assert budget["dense_top_k"] == 3
+    assert budget["sparse_top_k"] == settings.sparse_top_k
+    assert budget["graph_top_k"] == settings.graph_top_k
+    assert client.post(url, json={**body, "budget_mode": "typo"}).status_code == 422
+
+
 def test_retrieve_returns_recall_and_contexts(client: TestClient) -> None:
     """检索调试接口必须保留分路结果与最终上下文。"""
     response = client.post(
@@ -345,6 +357,26 @@ def test_retrieve_returns_recall_and_contexts(client: TestClient) -> None:
     assert data["contexts"][0]["file_name"] == "manual.pdf"
     assert data["context_count"] == 1
     assert data["elapsed_ms"] >= 0
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["enable_product_scope", "enable_contextual_reranking", "enable_graph_coverage"],
+)
+def test_retrieve_overrides_one_ranking_switch(client: TestClient, field: str) -> None:
+    """未传开关应继承服务端值，显式覆盖只对本次请求生效。"""
+    defaults = client.get("/health").json()
+    baseline = defaults["ablation"]
+    request = {"query": "怎么装内存？"}
+    override = {field: not baseline[field]}
+    changed = client.post(
+        "/api/v1/retrieve", json={**request, "ablation": override}
+    ).json()["data"]
+    assert changed["ablation"] == {**baseline, **override}
+    assert changed["config_fingerprint"] != defaults["config_fingerprint"]
+    restored = client.post("/api/v1/retrieve", json=request).json()["data"]
+    assert restored["ablation"] == baseline
+    assert restored["config_fingerprint"] == defaults["config_fingerprint"]
 
 
 def test_validation_error_is_unified(client: TestClient) -> None:

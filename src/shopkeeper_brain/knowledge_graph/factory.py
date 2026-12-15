@@ -1,6 +1,6 @@
 """知识图谱能力层工厂。
 
-职责：按配置产出实体抽取器实现。
+职责：按配置构造索引时的实体抽取器、提问时的实体链接器和上下文增强器。
 
 在分层中的位置：能力层 knowledge_graph 的装配点。它是「抽取器 + 图存储」
 的唯一组合处，业务代码只拿到 `BaseEntityExtractor` 接口。
@@ -19,11 +19,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from shopkeeper_brain.config.settings import Settings, get_settings
 from shopkeeper_brain.exceptions import ConfigError
 from shopkeeper_brain.generation.litellm_client import LiteLLMClient
+from shopkeeper_brain.knowledge_graph.augmenter import (
+    GraphAugmenter,
+    Neo4jGraphAugmenter,
+    NoopGraphAugmenter,
+)
 from shopkeeper_brain.knowledge_graph.base import BaseEntityExtractor
+from shopkeeper_brain.knowledge_graph.entity_linker import EntityLinker
 from shopkeeper_brain.knowledge_graph.llm_extractor import LLMEntityExtractor
 from shopkeeper_brain.knowledge_graph.null_extractor import NullEntityExtractor
 from shopkeeper_brain.knowledge_graph.persisting_extractor import (
@@ -31,6 +38,53 @@ from shopkeeper_brain.knowledge_graph.persisting_extractor import (
 )
 from shopkeeper_brain.knowledge_graph.rule_extractor import RuleEntityExtractor
 from shopkeeper_brain.storage.factory import get_graph_store
+
+if TYPE_CHECKING:
+    from shopkeeper_brain.storage.graph_base import BaseGraphStore
+
+
+def build_entity_linker(
+    graph_store: BaseGraphStore, *, expand_families: bool
+) -> EntityLinker:
+    """创建问题到图实体的链接器，复用召回时的同一个图存储。
+
+    Args:
+        graph_store: 当前请求使用的图存储，允许为空对象。
+        expand_families: 是否把系列名展开为图中的成员。旧置信度策略保持原行为。
+
+    Returns:
+        尚未读取实体目录的链接器，关闭图路不产生数据库访问。
+
+    Raises:
+        无。存储错误仅会在实际链接时发生。
+    """
+    return EntityLinker(graph_store, expand_families=expand_families)
+
+
+def build_graph_augmenter(
+    graph_store: BaseGraphStore | None, *, max_hops: int, max_paths: int
+) -> GraphAugmenter:
+    """为需要后置扩图的链路装配增强器，避免 API 直接依赖 Neo4j 实现。
+
+    Args:
+        graph_store: 编排层仅在需要追加关系链时传入。已绑定原文的路径无需再查。
+        max_hops: 与图谱召回一致的路径跳数上限。
+        max_paths: 后置查询的候选路径上限。
+
+    Returns:
+        有存储时使用实体链接和路径查询，否则使用原样保留切片的空对象。
+
+    Raises:
+        无。工厂只注入依赖，实际查询发生在增强阶段。
+    """
+    if graph_store is None:
+        return NoopGraphAugmenter()
+    return Neo4jGraphAugmenter(
+        graph_store,
+        build_entity_linker(graph_store, expand_families=False),
+        max_hops=max_hops,
+        max_paths=max_paths,
+    )
 
 
 @dataclass(frozen=True)

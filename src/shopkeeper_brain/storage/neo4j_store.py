@@ -316,6 +316,7 @@ class Neo4jGraphStore(BaseGraphStore):
               AND none(n IN entities[1..-1] WHERE n.entity_type = 'Product')
               AND (size($products) = 0 OR none(n IN entities WHERE
                    n.entity_type = 'Product' AND NOT n.entity_id IN $products))
+              AND (size($doc_ids) = 0 OR head(rels).doc_id IN $doc_ids)
               AND all(rel IN rels WHERE coalesce(rel.doc_id, '') = coalesce(head(rels).doc_id, ''))
             WITH [n IN entities | n.entity_id] AS ids, [rel IN rels | type(rel)] AS relations,
                  reduce(conf = 1.0, rel IN rels | CASE WHEN rel.confidence < conf
@@ -333,6 +334,7 @@ class Neo4jGraphStore(BaseGraphStore):
                 "entity_ids": entity_ids,
                 "relation_types": [relation.value for relation in RELATION_SPECS],
                 "products": list(preference.product_ids),
+                "doc_ids": list(preference.doc_ids),
                 "terms": list(preference.focus_terms),
                 "preferred": list(preference.relation_types),
                 "chunk_key": "chunk_id",

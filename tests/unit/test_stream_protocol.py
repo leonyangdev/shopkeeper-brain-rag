@@ -11,6 +11,8 @@ from shopkeeper_brain.api.stream.protocol import (
     UIStreamWriter,
     encode_frame,
 )
+from shopkeeper_brain.api.stream.trace import _stage_frame
+from shopkeeper_brain.pipeline.rag import RerankCompleted
 
 
 def parse(frame: str) -> dict:
@@ -26,6 +28,25 @@ def test_encode_frame_keeps_chinese_readable() -> None:
 
     assert "内存安装" in frame
     assert parse(frame)["delta"] == "内存安装"
+
+
+def test_trace_keeps_model_ranks_beyond_final_cutoff() -> None:
+    """仅发送最终榜无法区分未送评与被模型排到后面，完整名次只需传 ID。"""
+    event = RerankCompleted(
+        chunks=(),
+        candidates=2,
+        applied=True,
+        elapsed_ms=2,
+        attempt=2,
+        input_ids=("first", "second"),
+        semantic_ids=("second", "first"),
+    )
+    frame = parse(_stage_frame(event))
+    assert frame["attempt"] == 2
+    assert frame["payload"]["input_chunk_ids"] == ["first", "second"]
+    assert frame["payload"]["semantic_chunk_ids"] == ["second", "first"]
+    empty = parse(_stage_frame(RerankCompleted((), 0, False, 0)))
+    assert empty["payload"]["semantic_chunk_ids"] is None
 
 
 def test_writer_emits_start_and_finish_frames() -> None:

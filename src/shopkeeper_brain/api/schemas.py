@@ -15,7 +15,7 @@
 """
 
 from datetime import datetime
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, Field
 
@@ -65,6 +65,15 @@ class AblationOverrides(BaseModel):
     enable_dynamic_top_k: bool | None = None
     enable_iterative_retrieval: bool | None = None
     enable_evidence_completion: bool | None = None
+    enable_graph_coverage: bool | None = Field(
+        default=None, description="在固定上下文预算内优先覆盖不同的图谱证据。"
+    )
+    enable_product_scope: bool | None = Field(
+        default=None, description="原问题命中型号目录时，仅在适用手册中检索。"
+    )
+    enable_contextual_reranking: bool | None = Field(
+        default=None, description="补充精排输入的型号和章节信息，引用保留切片原文。"
+    )
 
     def updates(self) -> dict[str, bool]:
         """只返回被显式设置的开关。"""
@@ -465,6 +474,13 @@ class RetrieveRequest(BaseModel):
 
     query: str = Field(min_length=1, max_length=2000)
     top_k: int = Field(default=20, ge=1, le=100)
+    budget_mode: Literal["uniform", "evaluation"] = Field(
+        default="uniform",
+        description=(
+            "uniform 统一覆盖各路深度。evaluation 与检索评测共用预算，"
+            "只用 top_k 覆盖稠密路和榜单深度，稀疏和图谱沿用服务配置。"
+        ),
+    )
     ablation: AblationOverrides | None = None
     agentic: AgenticOverrides | None = None
 
@@ -473,7 +489,7 @@ class RetrieveStreamRequest(RetrieveRequest):
     """检索调试（流式阶段事件）请求。
 
     `generate` 决定是否在检索之后继续调用生成模型。调试页默认打开它以画出
-    完整的链路；关掉后只跑检索，零 LLM 成本。
+    完整的链路。关闭后跳过答案生成，查询改写、HyDE 和自修正仍可能调用 LLM。
     """
 
     generate: bool = True
@@ -492,6 +508,7 @@ class RetrieveData(BaseModel):
     ablation: dict[str, bool]
     agentic: dict[str, float] = Field(default_factory=dict)
     config_fingerprint: str
+    retrieval_budget: dict[str, int]
     elapsed_ms: float
     recall: dict[str, list[RetrievedChunkData]]
     ranked_chunk_ids: list[str]

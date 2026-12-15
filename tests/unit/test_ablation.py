@@ -5,6 +5,8 @@
 指标差异就无法归因到某项技术。
 """
 
+from dataclasses import fields
+
 import pytest
 
 from shopkeeper_brain.core.ablation import AblationConfig, config_fingerprint
@@ -99,6 +101,19 @@ def test_fingerprint_changes_when_any_switch_changes() -> None:
     assert config_fingerprint(base, agentic) != config_fingerprint(changed, agentic)
 
 
+@pytest.mark.parametrize(
+    "alias", ["product_scope", "contextual_reranking", "graph_coverage"]
+)
+def test_ranking_overrides_are_independent(alias: str) -> None:
+    """单项消融只应改变对应字段和指纹，关闭后须恢复旧基线。"""
+    base = AblationConfig()
+    enabled = base.with_overrides(enable=(alias,))
+    assert enabled.as_dict() == {**base.as_dict(), f"enable_{alias}": True}
+    agentic = AgenticConfig()
+    assert config_fingerprint(base, agentic) != config_fingerprint(enabled, agentic)
+    assert enabled.with_overrides(disable=(alias,)) == base
+
+
 def test_fingerprint_changes_when_agentic_params_change() -> None:
     """自修正参数变化也必须改变指纹。
 
@@ -132,6 +147,8 @@ def test_as_dict_covers_every_switch() -> None:
     漏掉任何一项，报告都无法证明「关闭了哪项技术」。
     """
     snapshot = AblationConfig().as_dict()
+    # 新增字段时，若忘记在短名注册表中登记，仅核对旧清单仍会通过。
+    assert set(snapshot) == {field.name for field in fields(AblationConfig)}
     assert set(snapshot) == {
         "enable_query_rewrite",
         "enable_hypothetical_document",
@@ -146,6 +163,9 @@ def test_as_dict_covers_every_switch() -> None:
         "enable_dynamic_top_k",
         "enable_iterative_retrieval",
         "enable_evidence_completion",
+        "enable_product_scope",
+        "enable_contextual_reranking",
+        "enable_graph_coverage",
     }
 
 

@@ -40,6 +40,9 @@ SWITCH_ALIASES: dict[str, str] = {
     "dynamic_top_k": "enable_dynamic_top_k",
     "iterative_retrieval": "enable_iterative_retrieval",
     "evidence_completion": "enable_evidence_completion",
+    "product_scope": "enable_product_scope",
+    "graph_coverage": "enable_graph_coverage",
+    "contextual_reranking": "enable_contextual_reranking",
 }
 
 
@@ -68,6 +71,9 @@ class AblationConfig:
         enable_dynamic_top_k: 按子问题数量调整候选预算。
         enable_iterative_retrieval: 首轮存在证据缺口时做有界补查。
         enable_evidence_completion: 合并引用关系的证据或补齐表头等上下文。
+        enable_product_scope: 问题明确指定型号时限定适用手册，关闭后保留跨型号排序。
+        enable_graph_coverage: 用已核实的图实体选择互补原文，关闭后沿用原排序。
+        enable_contextual_reranking: 给精排模型补充型号和章节，关闭后沿用原打分文本。
     """
 
     # ── 查询理解 ──
@@ -90,6 +96,10 @@ class AblationConfig:
     enable_dynamic_top_k: bool = False
     enable_iterative_retrieval: bool = False
     enable_evidence_completion: bool = False
+    # 保留手动构造基线时的旧行为。实际部署的推荐组合由 Settings 注入。
+    enable_product_scope: bool = False
+    enable_graph_coverage: bool = False
+    enable_contextual_reranking: bool = False
 
     def enabled_recall_sources(self) -> list[RecallSource]:
         """当前开启的召回来源列表。

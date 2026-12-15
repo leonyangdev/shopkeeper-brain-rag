@@ -124,9 +124,7 @@ class FakeContainer:
         self.pipeline = FakeTracePipeline(fail=fail)
         self.closed = False
 
-    def build_rag_pipeline(
-        self, ablation=None, *, top_k: int | None = None, agentic=None
-    ):
+    def build_rag_pipeline(self, ablation=None, *, budget=None, agentic=None):
         return self.pipeline
 
     def close(self) -> None:
@@ -188,6 +186,45 @@ def test_stream_emits_stage_frames_in_order(client: TestClient) -> None:
         "context",
         "graph",
     ]
+
+
+def test_debug_budget_matches_script_and_preserves_uniform_mode(
+    client: TestClient,
+) -> None:
+    """同一指纹可对应不同深度，开始帧应说明各阶段的真实上限。"""
+    settings = get_settings()
+    # 单独关精排，检验评测模式没有借用生成链路更大的上下文上限。
+    body = {
+        "query": "如何安装内存？",
+        "top_k": 7,
+        "ablation": {"enable_rerank": False},
+    }
+    url = "/api/v1/retrieve"
+    uniform = parse_frames(
+        client.post(url + "/stream", json={**body, "generate": False}).text
+    )[0]
+    request = {**body, "budget_mode": "evaluation"}
+    start = parse_frames(
+        client.post(url + "/stream", json={**request, "generate": False}).text
+    )[0]
+    assert uniform["config_fingerprint"] == start["config_fingerprint"]
+    original = uniform["retrieval_budget"]
+    assert (
+        original["dense_top_k"]
+        == original["sparse_top_k"]
+        == original["graph_top_k"]
+        == 7
+    )
+    assert original["context_top_k"] == settings.generation_context_top_k
+    assert start["retrieval_budget"] == {
+        "dense_top_k": 7,
+        "sparse_top_k": settings.sparse_top_k,
+        "graph_top_k": settings.graph_top_k,
+        "fusion_top_k": settings.fusion_top_k,
+        "rerank_candidate_top_k": settings.rerank_candidate_top_k,
+        "rerank_output_top_k": max(settings.rerank_output_top_k, 7),
+        "context_top_k": settings.rerank_top_k,
+    }
 
 
 def test_stream_stage_payload_carries_chunks(client: TestClient) -> None:

@@ -26,6 +26,10 @@ def test_defaults_match_planned_baseline() -> None:
     assert settings.chunk_size == 500
     assert settings.chunk_overlap == 80
     assert settings.rerank_top_k == 5
+    ablation = settings.to_ablation_config()
+    assert ablation.enable_product_scope
+    assert ablation.enable_graph_coverage
+    assert ablation.enable_contextual_reranking
 
 
 def test_graph_features_are_disabled_by_default() -> None:

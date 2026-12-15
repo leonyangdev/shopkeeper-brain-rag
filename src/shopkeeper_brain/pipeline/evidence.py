@@ -9,6 +9,7 @@ from dataclasses import replace
 
 from shopkeeper_brain.core.evidence import EvidenceHop, evidence_text
 from shopkeeper_brain.core.retrieval import RetrievedChunk
+from shopkeeper_brain.pipeline.contextual_reranking import rerank_in_context
 from shopkeeper_brain.rerank.base import BaseReranker
 
 
@@ -62,15 +63,31 @@ def graph_score_fusion(
     ]
 
 
-def hop_aware_order(
+def select_hop_evidence(
     hops: tuple[EvidenceHop, ...],
     ordered: list[RetrievedChunk],
     reranker: BaseReranker,
     *,
     pool_size: int,
     context_limit: int,
+    contextual: bool = False,
 ) -> list[RetrievedChunk]:
-    """按子问题精排，优先选每跳最相关的可核验证据，再用全局排序补齐。"""
+    """按子问题精排并返回每跳选中的原文，单独保留这批结果供后续排序保护。
+
+    Args:
+        hops: 按题面顺序排列的检索需求。
+        ordered: 整题排序后的候选，可能包含共同引用的证据组。
+        reranker: 与整题打分共用的精排器。
+        pool_size: 每跳送入模型的候选上限。
+        context_limit: 最终允许引用的切片数，组内每一段都消耗一个位置。
+        contextual: 是否为打分副本补充型号、章节和图谱信息。
+
+    Returns:
+        每跳最相关的完整证据组，按切片去重。未入选的候选由调用方补回。
+
+    Raises:
+        RerankError: 子问题打分失败，由编排层保留整题排序。
+    """
     originals = {chunk.chunk_id: chunk for chunk in ordered}
     scoring = scoring_chunks(ordered)
     selected: dict[str, RetrievedChunk] = {}
@@ -82,7 +99,12 @@ def hop_aware_order(
         )
         if not relevant:
             continue
-        ranked = reranker.rerank(hop.query, relevant[:pool_size], top_k=pool_size)
+        pool = relevant[:pool_size]
+        ranked = (
+            rerank_in_context(reranker, hop.query, pool, top_k=pool_size)
+            if contextual
+            else reranker.rerank(hop.query, pool, top_k=pool_size)
+        )
         for result in ranked:
             original = originals[result.chunk_id]
             group = original.evidence_group or (original.chunk_id,)
@@ -92,9 +114,7 @@ def hop_aware_order(
             ):
                 selected.update((item, originals[item]) for item in missing)
                 break
-    return list(selected.values()) + [
-        chunk for chunk in ordered if chunk.chunk_id not in selected
-    ]
+    return list(selected.values())
 
 
 def complete_context(ordered: list[RetrievedChunk], limit: int) -> list[RetrievedChunk]:

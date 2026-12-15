@@ -31,20 +31,19 @@ from shopkeeper_brain.conversation.base import BaseConversationStore
 from shopkeeper_brain.conversation.factory import build_conversation_store
 from shopkeeper_brain.core.ablation import AblationConfig
 from shopkeeper_brain.core.agentic import AgenticConfig
-from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.embedding.base import BaseEmbedder
 from shopkeeper_brain.embedding.factory import get_embedder
 from shopkeeper_brain.generation.generator import AnswerGenerator
 from shopkeeper_brain.generation.litellm_client import LiteLLMClient
 from shopkeeper_brain.image_processing.factory import get_image_describer
-from shopkeeper_brain.knowledge_graph.augmenter import (
-    Neo4jGraphAugmenter,
-    NoopGraphAugmenter,
+from shopkeeper_brain.knowledge_graph.factory import (
+    build_graph_augmenter,
+    get_entity_extractor,
 )
-from shopkeeper_brain.knowledge_graph.entity_linker import EntityLinker
-from shopkeeper_brain.knowledge_graph.factory import get_entity_extractor
 from shopkeeper_brain.parsing.base import BaseDocumentParser
 from shopkeeper_brain.parsing.factory import build_document_parser
+from shopkeeper_brain.pipeline.budget import RetrievalBudget
+from shopkeeper_brain.pipeline.factory import build_rag_pipeline
 from shopkeeper_brain.pipeline.image_enrichment import ImageEnricher
 from shopkeeper_brain.pipeline.indexing import IndexingPipeline
 from shopkeeper_brain.pipeline.rag import RAGPipeline
@@ -58,12 +57,8 @@ from shopkeeper_brain.query.factory import (
 )
 from shopkeeper_brain.rerank.base import BaseReranker
 from shopkeeper_brain.rerank.factory import get_reranker
-from shopkeeper_brain.retrieval.base import BaseRetriever
-from shopkeeper_brain.retrieval.dense import DenseRetriever
-from shopkeeper_brain.retrieval.factory import build_graph_retriever
 from shopkeeper_brain.retrieval.fusion.base import BaseFusion
 from shopkeeper_brain.retrieval.fusion.factory import build_fusion
-from shopkeeper_brain.retrieval.sparse import SparseRetriever
 from shopkeeper_brain.storage.base import BaseVectorStore
 from shopkeeper_brain.storage.factory import (
     get_graph_store,
@@ -284,14 +279,14 @@ class ApiContainer:
         self,
         ablation: AblationConfig | None = None,
         *,
-        top_k: int | None = None,
+        budget: RetrievalBudget | None = None,
         agentic: AgenticConfig | None = None,
     ) -> RAGPipeline:
         """按开关快照装配一条问答流水线。
 
         Args:
             ablation: 开关快照。省略时取服务端配置。
-            top_k: 每路召回深度。省略时用配置值；检索调试页会按请求覆盖。
+            budget: 调试或评测的候选上限。问答不传时沿用各路配置。
             agentic: 自修正参数快照。省略时取服务端配置。
 
         Returns:
@@ -299,35 +294,22 @@ class ApiContainer:
         """
         resolved = ablation or self._settings.to_ablation_config()
         resolved_agentic = agentic or self._settings.to_agentic_config()
-        retrievers: dict[RecallSource, BaseRetriever] = {
-            RecallSource.DENSE: DenseRetriever(self.embedder, self.vector_store),
-            RecallSource.SPARSE: SparseRetriever(self.embedder, self.vector_store),
-            RecallSource.GRAPH: build_graph_retriever(
-                self._settings, self.graph_store, self.vector_store
-            ),
-        }
         # 按出处召回时，关系已绑定到实际原文，后置扩图会再次引入无出处的路径。
-        augmenter = (
-            Neo4jGraphAugmenter(
-                self.graph_store,
-                EntityLinker(self.graph_store),
-                max_hops=self._settings.graph_max_hops,
-                max_paths=self._settings.graph_top_k,
-            )
-            if self._settings.neo4j_enabled
+        needs_augmentation = (
+            self._settings.neo4j_enabled
             and resolved.enable_graph_recall
             and self._settings.graph_retrieval_strategy == "confidence"
-            else NoopGraphAugmenter()
         )
-        # 精排开启时只把少量切片送进 Prompt；关闭时按召回顺序多给一些，
-        # 否则正确段落容易被排在第 9、12 位而挡在上下文之外。
-        context_top_k = (
-            self._settings.rerank_top_k
-            if resolved.enable_rerank
-            else self._settings.generation_context_top_k
+        augmenter = build_graph_augmenter(
+            self.graph_store if needs_augmentation else None,
+            max_hops=self._settings.graph_max_hops,
+            max_paths=self._settings.graph_top_k,
         )
-        return RAGPipeline(
-            retrievers=retrievers,
+        return build_rag_pipeline(
+            self._settings,
+            embedder=self.embedder,
+            vector_store=self.vector_store,
+            graph_store=self.graph_store,
             ablation=resolved,
             augmenter=augmenter,
             generator=self.answer_generator,
@@ -335,17 +317,7 @@ class ApiContainer:
             reranker=self.reranker,
             query_rewriter=self.query_rewriter,
             hypothetical_document_generator=self.hypothetical_document_generator,
-            top_k_by_source={
-                RecallSource.DENSE: top_k or self._settings.dense_top_k,
-                RecallSource.SPARSE: top_k or self._settings.sparse_top_k,
-                RecallSource.GRAPH: self._settings.graph_top_k,
-            },
-            fusion_top_k=max(self._settings.fusion_top_k, top_k or 0),
-            rerank_candidate_top_k=self._settings.rerank_candidate_top_k,
-            rerank_output_top_k=max(self._settings.rerank_output_top_k, top_k or 0),
-            context_top_k=context_top_k,
-            tenant_id=self._settings.default_tenant_id,
-            evidence_budget=self._settings.evidence_budget,
+            budget=budget,
             agentic=resolved_agentic,
         )
 

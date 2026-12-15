@@ -43,7 +43,6 @@ from pathlib import Path
 import ragas
 
 from shopkeeper_brain.config.settings import Settings, get_settings
-from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.embedding.factory import get_embedder
 from shopkeeper_brain.evaluation.dataset import (
     EvalQuestion,
@@ -70,16 +69,14 @@ from shopkeeper_brain.generation.generator import AnswerGenerator
 from shopkeeper_brain.generation.litellm_client import LiteLLMClient
 from shopkeeper_brain.generation.prompts import SYSTEM_PROMPT
 from shopkeeper_brain.knowledge_graph.augmenter import NoopGraphAugmenter
+from shopkeeper_brain.pipeline.factory import build_rag_pipeline
 from shopkeeper_brain.pipeline.rag import RAGPipeline
 from shopkeeper_brain.query.factory import (
     build_hypothetical_document_generator,
     build_query_rewriter,
 )
 from shopkeeper_brain.rerank.factory import get_reranker
-from shopkeeper_brain.retrieval.dense import DenseRetriever
-from shopkeeper_brain.retrieval.factory import build_graph_retriever
 from shopkeeper_brain.retrieval.fusion.factory import build_fusion
-from shopkeeper_brain.retrieval.sparse import SparseRetriever
 from shopkeeper_brain.storage.factory import get_graph_store, get_vector_store
 from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
 
@@ -182,21 +179,11 @@ def build_pipeline(
     )
     embedder = get_embedder(settings)
     store = get_vector_store(settings)
-    # 精排开启时顺序可信，只送 rerank_top_k 条；关闭时按召回顺序，需要更多
-    # 上下文才能覆盖黄金 chunk。这条规则与线上链路共用，评测不能另造一套。
-    context_top_k = (
-        settings.rerank_top_k
-        if ablation.enable_rerank
-        else settings.generation_context_top_k
-    )
-    return RAGPipeline(
-        retrievers={
-            RecallSource.DENSE: DenseRetriever(embedder, store),
-            RecallSource.SPARSE: SparseRetriever(embedder, store),
-            RecallSource.GRAPH: build_graph_retriever(
-                settings, get_graph_store(settings), store
-            ),
-        },
+    return build_rag_pipeline(
+        settings,
+        embedder=embedder,
+        vector_store=store,
+        graph_store=get_graph_store(settings),
         ablation=ablation,
         augmenter=NoopGraphAugmenter(),
         generator=AnswerGenerator(
@@ -208,17 +195,6 @@ def build_pipeline(
         reranker=get_reranker(settings),
         query_rewriter=build_query_rewriter(settings),
         hypothetical_document_generator=build_hypothetical_document_generator(settings),
-        top_k_by_source={
-            RecallSource.DENSE: settings.dense_top_k,
-            RecallSource.SPARSE: settings.sparse_top_k,
-            RecallSource.GRAPH: settings.graph_top_k,
-        },
-        fusion_top_k=settings.fusion_top_k,
-        rerank_candidate_top_k=settings.rerank_candidate_top_k,
-        rerank_output_top_k=settings.rerank_output_top_k,
-        context_top_k=context_top_k,
-        tenant_id=settings.default_tenant_id,
-        evidence_budget=settings.evidence_budget,
     )
 
 

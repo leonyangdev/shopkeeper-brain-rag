@@ -35,6 +35,7 @@ class GraphPathPreference:
     product_ids: tuple[str, ...] = ()
     focus_terms: tuple[str, ...] = ()
     relation_types: tuple[str, ...] = ()
+    doc_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,28 @@ class RetrievedChunk:
     graph_paths: tuple[GraphPath, ...] | None = None
     graph_support: float = 0.0
     evidence_group: tuple[str, ...] = ()
+
+    @property
+    def grounded_entity_ids(self) -> tuple[str, ...]:
+        """取当前段落可用于排序的图实体，按路径顺序去重。
+
+        Returns:
+            同时属于已核实路径和本切片的非产品节点。仅连接到产品时为空。
+            一条路径可能跨段落，只根据路径取词会把另一段的结论带进当前段。
+
+        Raises:
+            无。旧图缺少出处时没有可用锚点。
+        """
+        if self.graph_support <= 0:
+            return ()
+        return tuple(
+            dict.fromkeys(
+                node
+                for path in self.graph_paths or ()
+                for node in path.nodes
+                if not node.startswith("Product:") and node in self.metadata.entity_ids
+            )
+        )
 
     @property
     def has_graph_context(self) -> bool:

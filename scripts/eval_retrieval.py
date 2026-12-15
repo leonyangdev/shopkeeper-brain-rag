@@ -62,22 +62,21 @@ from shopkeeper_brain.evaluation.report import (
 )
 from shopkeeper_brain.evaluation.retrieval_metrics import QueryOutcome
 from shopkeeper_brain.knowledge_graph.augmenter import NoopGraphAugmenter
+from shopkeeper_brain.pipeline.budget import RetrievalBudget
+from shopkeeper_brain.pipeline.factory import build_rag_pipeline
 from shopkeeper_brain.pipeline.rag import RAGPipeline
 from shopkeeper_brain.query.factory import (
     build_hypothetical_document_generator,
     build_query_rewriter,
 )
 from shopkeeper_brain.rerank.factory import get_reranker
-from shopkeeper_brain.retrieval.dense import DenseRetriever
-from shopkeeper_brain.retrieval.factory import build_graph_retriever
 from shopkeeper_brain.retrieval.fusion.factory import build_fusion
-from shopkeeper_brain.retrieval.sparse import SparseRetriever
 from shopkeeper_brain.storage.factory import get_graph_store, get_vector_store
 from shopkeeper_brain.utils.logging import configure_logging, get_logger, new_trace_id
 
 logger = get_logger(__name__)
 
-# PLAN §5.5 的单一变量矩阵。每组的 enable/disable 显式覆盖全部 8 个开关，
+# PLAN §5.5 的单一变量矩阵。各组显式覆盖初始开关，新增技术在 run_matrix 中关掉，
 # 因此不受 `.env` 当前取值影响 —— 否则某个开关在 `.env` 里被打开，
 # 矩阵的「只比上一组多一项」就不成立了。
 MATRIX_GROUPS: tuple[dict[str, object], ...] = (
@@ -202,7 +201,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--top-k",
         type=int,
         default=20,
-        help="召回深度，默认 20（pooling 口径）",
+        help="稠密召回和报告榜单深度，默认 20。稀疏与图谱使用各自配置",
     )
     parser.add_argument(
         "--enable",
@@ -296,12 +295,11 @@ def build_pipeline(
     embedder = get_embedder(settings)
     store = get_vector_store(settings)
     graph_store = get_graph_store(settings)
-    return RAGPipeline(
-        retrievers={
-            RecallSource.DENSE: DenseRetriever(embedder, store),
-            RecallSource.SPARSE: SparseRetriever(embedder, store),
-            RecallSource.GRAPH: build_graph_retriever(settings, graph_store, store),
-        },
+    return build_rag_pipeline(
+        settings,
+        embedder=embedder,
+        vector_store=store,
+        graph_store=graph_store,
         ablation=ablation,
         # 检索指标只关心排序与关系链是否带回；增强步骤在生成阶段才生效，
         # 这里用空实现避免评测时重复查一遍图。
@@ -310,17 +308,7 @@ def build_pipeline(
         reranker=get_reranker(settings),
         query_rewriter=build_query_rewriter(settings),
         hypothetical_document_generator=build_hypothetical_document_generator(settings),
-        top_k_by_source={
-            RecallSource.DENSE: max(1, top_k),
-            RecallSource.SPARSE: settings.sparse_top_k,
-            RecallSource.GRAPH: settings.graph_top_k,
-        },
-        fusion_top_k=settings.fusion_top_k,
-        rerank_candidate_top_k=settings.rerank_candidate_top_k,
-        rerank_output_top_k=max(settings.rerank_output_top_k, top_k),
-        context_top_k=settings.rerank_top_k,
-        tenant_id=settings.default_tenant_id,
-        evidence_budget=settings.evidence_budget,
+        budget=RetrievalBudget.for_evaluation(settings, top_k),
         agentic=agentic,
     )
 
@@ -423,7 +411,7 @@ def build_pipeline_config(
     """构造报告里的非消融配置快照。
 
     为什么要把解析/切片/检索参数一起写进报告：`config_fingerprint` 只覆盖
-    8 个消融开关，无法区分「换了切分策略」或「改了召回深度」。没有这些
+    消融开关与自修正参数，无法区分「换了切分策略」或「改了召回深度」。没有这些
     字段，两次报告的差异就无法解释。
     """
     return {
@@ -445,22 +433,17 @@ def build_pipeline_config(
         "embedding_device": settings.embedding_device,
         "reranker_model": settings.reranker_model,
         "rerank_device": settings.rerank_device,
-        "dense_top_k": max(1, top_k),
+        **asdict(RetrievalBudget.for_evaluation(settings, top_k)),
         "dense_search_ef": settings.dense_search_ef,
-        "sparse_top_k": settings.sparse_top_k,
-        "fusion_top_k": settings.fusion_top_k,
         "rrf_k": settings.rrf_k,
         "rrf_weight_dense": settings.rrf_weight_dense,
         "rrf_weight_sparse": settings.rrf_weight_sparse,
-        "rerank_candidate_top_k": settings.rerank_candidate_top_k,
-        "rerank_output_top_k": max(settings.rerank_output_top_k, top_k),
         "question_ids_file": str(ids_file) if ids_file else None,
         # 图谱配置进报告：G 组与 D 组的差异必须能区分「图谱本身」与
         # 「跳数/召回深度变了」。抽取模型也记录，方便判断图谱质量来源。
         "neo4j_enabled": settings.neo4j_enabled,
         "graph_entity_types": settings.graph_entity_type_list,
         "graph_max_hops": settings.graph_max_hops,
-        "graph_top_k": settings.graph_top_k,
         "graph_retrieval_strategy": settings.graph_retrieval_strategy,
         "milvus_collection": settings.milvus_collection,
         "neo4j_database": settings.neo4j_database,
@@ -580,6 +563,9 @@ def run_matrix(
         "dynamic_top_k",
         "iterative_retrieval",
         "evidence_completion",
+        "product_scope",
+        "contextual_reranking",
+        "graph_coverage",
     )
     for group in groups:
         key = str(group["key"])
@@ -710,7 +696,7 @@ def _render_matrix_markdown(summary: dict[str, object]) -> str:
         + "，计分 "
         + str(summary["questions_scored"])
         + "（`out_of_scope` 无黄金 chunk，不参与检索指标）",
-        "- **召回深度**：top-" + str(summary["top_k"]),
+        "- **稠密召回与报告深度**：top-" + str(summary["top_k"]),
         "- **生成时间**：" + str(summary["generated_at"]),
         "",
         "## 整体指标",

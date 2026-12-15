@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 from shopkeeper_brain.core.chunk import Chunk
 from shopkeeper_brain.core.document import DocumentMetadata
+from shopkeeper_brain.core.product_scope import ProductScope
 from shopkeeper_brain.core.retrieval import RetrievedChunk
 
 
@@ -141,6 +142,23 @@ class BaseVectorStore(ABC):
 
         Returns:
             按文件名排序的文档摘要列表。
+        """
+
+    @abstractmethod
+    def resolve_product_scope(
+        self, question: str, *, tenant_id: str | None = None
+    ) -> ProductScope | None:
+        """从可用手册中匹配型号，供三路召回共享同一文档范围。
+
+        Args:
+            question: 用户原始问题，避免将改写模型补出的型号当成用户约束。
+            tenant_id: 当前租户，只允许从其可见文档推导范围。
+
+        Returns:
+            命中手册的并集。无法确定型号时返回 None，保留原始召回。
+
+        Raises:
+            StorageError: 无法读取手册目录。
         """
 
     @abstractmethod

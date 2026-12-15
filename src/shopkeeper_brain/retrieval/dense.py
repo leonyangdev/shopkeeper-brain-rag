@@ -16,6 +16,7 @@
 """
 
 from shopkeeper_brain.core.enums import RecallSource
+from shopkeeper_brain.core.product_scope import ProductScope
 from shopkeeper_brain.core.retrieval import RetrievedChunk
 from shopkeeper_brain.embedding.base import BaseEmbedder
 from shopkeeper_brain.exceptions import RetrievalError, ShopkeeperBrainError
@@ -50,6 +51,7 @@ class DenseRetriever(BaseRetriever):
         *,
         tenant_id: str | None = None,
         expr: str | None = None,
+        scope: ProductScope | None = None,
     ) -> list[RetrievedChunk]:
         """用稠密向量检索候选切片。
 
@@ -58,6 +60,7 @@ class DenseRetriever(BaseRetriever):
                 向量会与所有切片产生无意义的相似度，浪费一次检索。
             top_k: 返回数量上限。
             tenant_id: 租户过滤。
+            scope: 用户明确指定的型号范围。缺省时沿用全库检索。
             expr: 额外标量过滤表达式。
 
         Returns:
@@ -77,7 +80,7 @@ class DenseRetriever(BaseRetriever):
                 batch.dense_vectors[0],
                 top_k,
                 tenant_id=tenant_id,
-                expr=expr,
+                expr=scope.combine(expr) if scope else expr,
             )
         except ShopkeeperBrainError as error:
             # 统一成 RetrievalError：调用方只需处理一种「召回失败」，

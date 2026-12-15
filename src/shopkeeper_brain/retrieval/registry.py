@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from time import perf_counter
 
 from shopkeeper_brain.core.enums import RecallSource
+from shopkeeper_brain.core.product_scope import ProductScope
 from shopkeeper_brain.core.retrieval import RetrievedChunk
 from shopkeeper_brain.exceptions import (
     ConfigError,
@@ -72,6 +73,7 @@ class RetrieverRegistry:
         *,
         tenant_id: str | None = None,
         expr: str | None = None,
+        scope: ProductScope | None = None,
     ) -> dict[RecallSource, list[RetrievedChunk]]:
         """并行执行所有已启用的召回。
 
@@ -80,6 +82,7 @@ class RetrieverRegistry:
             top_k_by_source: 每路返回数量。只存在于本参数中的来源会被忽略
                 （说明配置要求了尚未注册的实现），并在日志中告警。
             tenant_id: 租户过滤，透传给每一路。
+            scope: 用户明确指定的型号范围。缺省时沿用全库检索。
             expr: 额外标量过滤，透传给每一路。
 
         Returns:
@@ -96,6 +99,7 @@ class RetrieverRegistry:
             top_k_by_source,
             tenant_id=tenant_id,
             expr=expr,
+            scope=scope,
         ):
             collected[source] = chunks
         # 键按注册顺序返回，便于日志与报告稳定排序（并行完成顺序不固定）。
@@ -112,6 +116,7 @@ class RetrieverRegistry:
         *,
         tenant_id: str | None = None,
         expr: str | None = None,
+        scope: ProductScope | None = None,
     ) -> Iterator[tuple[RecallSource, list[RetrievedChunk], float]]:
         """并行执行所有已启用的召回，按完成顺序逐路产出。
 
@@ -123,6 +128,7 @@ class RetrieverRegistry:
             query: 用户问题。
             top_k_by_source: 每路返回数量。
             tenant_id: 租户过滤，透传给每一路。
+            scope: 用户明确指定的型号范围。缺省时沿用全库检索。
             expr: 额外标量过滤，透传给每一路。
 
         Yields:
@@ -138,7 +144,7 @@ class RetrieverRegistry:
         if len(requested) == 1:
             source, top_k = next(iter(requested.items()))
             started = perf_counter()
-            chunks = self._retrieve_one(source, query, top_k, tenant_id, expr)
+            chunks = self._retrieve_one(source, query, top_k, tenant_id, expr, scope)
             yield source, chunks, round((perf_counter() - started) * 1000, 1)
             return
 
@@ -152,6 +158,7 @@ class RetrieverRegistry:
                     top_k,
                     tenant_id,
                     expr,
+                    scope,
                 ): source
                 for source, top_k in requested.items()
             }
@@ -205,6 +212,7 @@ class RetrieverRegistry:
         top_k: int,
         tenant_id: str | None,
         expr: str | None,
+        scope: ProductScope | None,
     ) -> tuple[list[RetrievedChunk], float]:
         """在工作线程里执行单路召回并计时。
 
@@ -212,7 +220,7 @@ class RetrieverRegistry:
         调试页会把它误读成该路召回本身的耗时。
         """
         started = perf_counter()
-        chunks = self._retrieve_one(source, query, top_k, tenant_id, expr)
+        chunks = self._retrieve_one(source, query, top_k, tenant_id, expr, scope)
         return chunks, round((perf_counter() - started) * 1000, 1)
 
     def _retrieve_one(
@@ -222,6 +230,7 @@ class RetrieverRegistry:
         top_k: int,
         tenant_id: str | None,
         expr: str | None,
+        scope: ProductScope | None,
     ) -> list[RetrievedChunk]:
         """执行单路召回并校验返回的 `source` 标记。"""
         chunks = self._retrievers[source].retrieve(
@@ -229,6 +238,7 @@ class RetrieverRegistry:
             top_k,
             tenant_id=tenant_id,
             expr=expr,
+            **({"scope": scope} if scope else {}),
         )
         for chunk in chunks:
             if chunk.source is not source:

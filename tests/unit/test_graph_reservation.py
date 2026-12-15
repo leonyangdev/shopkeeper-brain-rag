@@ -9,7 +9,14 @@ from shopkeeper_brain.config.settings import Settings
 from shopkeeper_brain.core.chunk import Chunk, ChunkMetadata
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.core.graph import Entity, ExtractionResult, Relation
-from shopkeeper_brain.knowledge_graph.factory import get_entity_extractor
+from shopkeeper_brain.knowledge_graph.augmenter import (
+    Neo4jGraphAugmenter,
+    NoopGraphAugmenter,
+)
+from shopkeeper_brain.knowledge_graph.factory import (
+    build_graph_augmenter,
+    get_entity_extractor,
+)
 from shopkeeper_brain.knowledge_graph.null_extractor import NullEntityExtractor
 from shopkeeper_brain.storage.factory import get_graph_store
 from shopkeeper_brain.storage.null_graph_store import NullGraphStore
@@ -28,6 +35,15 @@ def test_graph_store_defaults_to_null_implementation() -> None:
     """
     store = get_graph_store(_make_settings())
     assert isinstance(store, NullGraphStore)
+
+
+def test_post_retrieval_augmentation_requires_an_explicit_store() -> None:
+    """路径已附原文时，工厂不能自行从环境取图存储并重复查询。"""
+    passthrough = build_graph_augmenter(None, max_hops=2, max_paths=10)
+    assert isinstance(passthrough, NoopGraphAugmenter)
+    # 旧置信度策略仍可通过注入存储恢复后置扩图，构造本身无需连接数据库。
+    legacy = build_graph_augmenter(NullGraphStore(), max_hops=2, max_paths=10)
+    assert isinstance(legacy, Neo4jGraphAugmenter)
 
 
 def test_null_graph_store_writes_are_noop() -> None:

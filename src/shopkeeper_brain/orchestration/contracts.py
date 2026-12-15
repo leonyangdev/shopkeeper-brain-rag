@@ -27,6 +27,7 @@ from typing import Protocol
 from shopkeeper_brain.core.answer import Answer
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.core.evidence import EvidenceHop
+from shopkeeper_brain.core.product_scope import ProductScope
 from shopkeeper_brain.core.retrieval import GraphPath, RetrievedChunk
 from shopkeeper_brain.generation.generator import AnswerFinished, AnswerTextDelta
 
@@ -69,6 +70,7 @@ class RecallOutcome:
         extra: 多跳带来的额外候选预算，排序阶段要用同一个数值，否则
             「动态 top-k」在召回与精排两处的口径会不一致。
         elapsed_ms: 本轮召回总耗时。
+        scope: 首轮匹配的适用手册。迭代补查复用它，避免桥接实体导致串型号。
     """
 
     results: dict[RecallSource, tuple[RetrievedChunk, ...]] = field(
@@ -78,6 +80,7 @@ class RecallOutcome:
     hops: tuple[EvidenceHop, ...] = ()
     extra: int = 0
     elapsed_ms: float = 0.0
+    scope: ProductScope | None = None
 
     def count(self, source: RecallSource) -> int:
         """某一路的候选数，未启用该路时返回 0。"""
@@ -98,6 +101,8 @@ class RankOutcome:
         rerank_applied: 精排是否真正生效。为 False 时 `ordered` 的分数是
             融合量纲，质量评估不能用它当 0~1 的置信度。
         rerank_candidates: 送进 cross-encoder 的候选数。
+        rerank_input_ids: 证据补全后实际提交给精排的候选，顺序可能和融合榜不同。
+        semantic_ids: 整题打分后的原始排序。未成功执行时为 None。
         covered_hops: 已覆盖的子问题数。
         iteration_queries: 证据缺口补查发出的查询数。
         completed_chunks: 证据补全新增的切片数。
@@ -119,6 +124,8 @@ class RankOutcome:
     rerank_ms: float = 0.0
     context_ms: float = 0.0
     augment_ms: float = 0.0
+    rerank_input_ids: tuple[str, ...] = ()
+    semantic_ids: tuple[str, ...] | None = None
 
     @property
     def top_score(self) -> float:

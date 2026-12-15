@@ -26,6 +26,7 @@ from dataclasses import replace
 
 from shopkeeper_brain.core.enums import RecallSource
 from shopkeeper_brain.core.evidence import evidence_hops, evidence_text
+from shopkeeper_brain.core.product_scope import ProductScope
 from shopkeeper_brain.core.retrieval import (
     GraphEdgeEvidence,
     GraphPath,
@@ -33,8 +34,7 @@ from shopkeeper_brain.core.retrieval import (
     RetrievedChunk,
 )
 from shopkeeper_brain.exceptions import RetrievalError, ShopkeeperBrainError
-from shopkeeper_brain.knowledge_graph.entity_linker import EntityLinker
-from shopkeeper_brain.retrieval.base import BaseRetriever
+from shopkeeper_brain.retrieval.base import BaseEntityLinker, BaseRetriever
 from shopkeeper_brain.storage.base import BaseVectorStore
 from shopkeeper_brain.storage.graph_base import BaseGraphStore
 from shopkeeper_brain.utils.logging import get_logger
@@ -52,7 +52,7 @@ class GraphRetriever(BaseRetriever):
         self,
         graph_store: BaseGraphStore,
         vector_store: BaseVectorStore,
-        entity_linker: EntityLinker,
+        entity_linker: BaseEntityLinker,
         *,
         max_hops: int = 2,
         max_paths: int = 50,
@@ -94,6 +94,7 @@ class GraphRetriever(BaseRetriever):
         *,
         tenant_id: str | None = None,
         expr: str | None = None,
+        scope: ProductScope | None = None,
     ) -> list[RetrievedChunk]:
         """用图谱关系链召回候选切片。
 
@@ -101,10 +102,12 @@ class GraphRetriever(BaseRetriever):
             query: 用户问题。
             top_k: 返回数量上限。
             tenant_id: 租户过滤，透传给向量存储。
+            scope: 用户明确指定的型号范围。缺省时沿用全库检索。
             expr: 额外标量过滤，透传给向量存储。
 
         Returns:
-            按路径置信度降序的候选切片，`graph_paths` 已填充。
+            出处策略按置信度与路径名次综合排序，旧策略按置信度排序。
+            有手册范围但无法核对出处时，出处策略返回空列表。
 
         Raises:
             RetrievalError: 图谱查询或按实体回查切片失败。
@@ -113,6 +116,11 @@ class GraphRetriever(BaseRetriever):
             return []
 
         entity_ids = self._entity_linker.link(query)
+        if scope:
+            # 合并手册可能只在主型号下建边。别名只拓展寻路起点，原文仍受
+            # 同一组文档 ID 约束，避免共享部件把其他产品的操作步骤带进来。
+            entity_ids = list(dict.fromkeys((*scope.product_ids, *entity_ids)))
+            expr = scope.combine(expr)
         if not entity_ids:
             logger.debug("问题未链接到任何图谱实体", query_length=len(query))
             return []
@@ -120,11 +128,13 @@ class GraphRetriever(BaseRetriever):
         if self._source_chunk_limit:
             try:
                 grounded = self._retrieve_grounded(
-                    query, entity_ids, top_k, tenant_id, expr
+                    query, entity_ids, top_k, tenant_id, expr, scope
                 )
             except ShopkeeperBrainError as error:
                 raise RetrievalError(f"按图谱原文出处召回失败：{error}") from error
-            if grounded:
+            # 已指定手册时，找不到原文就让图路退出。仅凭型号反查会把
+            # 全文共享的 Product 当成证据，导致图谱贡献被高估。
+            if grounded or scope:
                 return grounded
 
         try:
@@ -195,6 +205,7 @@ class GraphRetriever(BaseRetriever):
         top_k: int,
         tenant_id: str | None,
         expr: str | None,
+        scope: ProductScope | None,
     ) -> list[RetrievedChunk]:
         """按原文出处返回证据切片，型号仅限定搜索范围。"""
         hops = evidence_hops(query)
@@ -209,6 +220,7 @@ class GraphRetriever(BaseRetriever):
         focus.extend(term for hop in hops for term in hop.terms)
         preference = GraphPathPreference(
             product_ids=products,
+            doc_ids=scope.doc_ids if scope else (),
             focus_terms=tuple(
                 dict.fromkeys(term.casefold() for term in focus if len(term) > 1)
             ),

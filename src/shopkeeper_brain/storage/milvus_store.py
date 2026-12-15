@@ -65,6 +65,7 @@ from shopkeeper_brain.config.constants import (
 )
 from shopkeeper_brain.core.chunk import ChunkMetadata
 from shopkeeper_brain.core.enums import ChunkLevel, RecallSource, SectionType
+from shopkeeper_brain.core.product_scope import ProductScope, matching_product_ids
 from shopkeeper_brain.core.retrieval import RetrievedChunk
 from shopkeeper_brain.exceptions import StorageError
 from shopkeeper_brain.storage.base import BaseVectorStore, ChunkRecord, DocumentRecord
@@ -465,6 +466,58 @@ class MilvusVectorStore(BaseVectorStore):
             )
         )
         return documents
+
+    def resolve_product_scope(
+        self, question: str, *, tenant_id: str | None = None
+    ) -> ProductScope | None:
+        """从可用手册中匹配型号，供三路召回共享同一文档范围。
+
+        Args:
+            question: 用户原始问题，避免将改写模型补出的型号当成用户约束。
+            tenant_id: 当前租户，只允许从其可见文档推导范围。
+
+        Returns:
+            命中手册的并集。无法确定型号时返回 None，保留原始召回。
+
+        Raises:
+            StorageError: 无法读取手册目录。
+        """
+        if not question.strip():
+            return None
+        # 文档级元数据在每个切片中相同。每份手册只读第一块即可拿到全部
+        # 别名和封面实体，且不会把正文里偶然提及的其他产品当作主型号。
+        rows = self.query_rows(
+            self._build_filter(
+                tenant_id=tenant_id,
+                expr=f"{FIELD_CHUNK_INDEX} == 0",
+                include_inactive=False,
+            ),
+            [FIELD_DOC_ID, FIELD_PRODUCT_MODELS, FIELD_ENTITY_IDS, FIELD_FILE_NAME],
+            limit=_QUERY_ALL_LIMIT,
+        )
+        # 目录可能截断时宁可保留全范围，否则会静默排除同型号的其他手册。
+        if len(rows) >= _QUERY_ALL_LIMIT:
+            return None
+        documents: set[str] = set()
+        products: set[str] = set()
+        for row in rows:
+            anchors = matching_product_ids(
+                question,
+                tuple(row.get(FIELD_PRODUCT_MODELS) or ()),
+                tuple(row.get(FIELD_ENTITY_IDS) or ()),
+                str(row.get(FIELD_FILE_NAME) or ""),
+            )
+            if anchors is not None and row.get(FIELD_DOC_ID):
+                documents.add(str(row[FIELD_DOC_ID]))
+                products.update(anchors)
+        if not documents:
+            return None
+        doc_ids = tuple(sorted(documents))
+        return ProductScope(
+            doc_ids,
+            tuple(sorted(products)),
+            f"{FIELD_DOC_ID} in {json.dumps(doc_ids)}",
+        )
 
     def count_document_chunks(self, doc_id: str) -> int:
         """统计某文档的切片数。"""

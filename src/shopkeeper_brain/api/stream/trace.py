@@ -96,6 +96,8 @@ def _stage_frame(event: TraceEvent) -> str:
                 "payload": {
                     "applied": event.applied,
                     "candidates": event.candidates,
+                    "input_chunk_ids": event.input_ids,
+                    "semantic_chunk_ids": event.semantic_ids,
                     "chunks": _chunks(event.chunks),
                 },
             }
@@ -148,6 +150,7 @@ async def retrieval_trace_stream(
     ablation: dict[str, bool],
     agentic: dict[str, float],
     config_fingerprint: str,
+    retrieval_budget: dict[str, int],
 ) -> AsyncIterator[str]:
     """把阶段事件流翻译成 SSE 帧。
 
@@ -158,6 +161,7 @@ async def retrieval_trace_stream(
         agentic: 本次运行的自修正参数快照，前端在「问题」节点里展示。
         config_fingerprint: 开关与参数的合并指纹，前端展示在画布角落
             便于对照实验。
+        retrieval_budget: 各阶段上限。指纹不包含候选深度，排查名次差异时要单独核对。
 
     Yields:
         `start` → 若干 `stage` / `answer-delta` / `answer` → `done` 或
@@ -171,6 +175,7 @@ async def retrieval_trace_stream(
             "ablation": ablation,
             "agentic": agentic,
             "config_fingerprint": config_fingerprint,
+            "retrieval_budget": retrieval_budget,
         }
     )
     try:

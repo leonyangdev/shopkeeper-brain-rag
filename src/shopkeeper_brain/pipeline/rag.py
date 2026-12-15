@@ -35,6 +35,7 @@ from shopkeeper_brain.core.agentic import AgenticConfig
 from shopkeeper_brain.core.answer import Answer
 from shopkeeper_brain.core.enums import AnswerStatus, RecallSource
 from shopkeeper_brain.core.evidence import EvidenceBudget, EvidenceHop, evidence_hops
+from shopkeeper_brain.core.product_scope import ProductScope
 from shopkeeper_brain.core.retrieval import GraphPath, RetrievedChunk
 from shopkeeper_brain.exceptions import ConfigError, ShopkeeperBrainError
 from shopkeeper_brain.generation.generator import (
@@ -62,15 +63,17 @@ from shopkeeper_brain.orchestration.memory import get_checkpointer, resolve_thre
 from shopkeeper_brain.orchestration.nodes.generate import ANSWER_DELTA_EVENT
 from shopkeeper_brain.orchestration.quality import ContextQualityEvaluator
 from shopkeeper_brain.orchestration.state import AgentRunContext
+from shopkeeper_brain.pipeline.contextual_reranking import rerank_in_context
 from shopkeeper_brain.pipeline.evidence import (
     bridge_query,
     complete_context,
     graph_score_fusion,
-    hop_aware_order,
     merge_candidates,
     missing_hops,
     scoring_chunks,
+    select_hop_evidence,
 )
+from shopkeeper_brain.pipeline.graph_coverage import graph_coverage_order
 from shopkeeper_brain.query.base import (
     BaseHypotheticalDocumentGenerator,
     BaseQueryRewriter,
@@ -79,6 +82,7 @@ from shopkeeper_brain.rerank.base import BaseReranker
 from shopkeeper_brain.retrieval.base import BaseRetriever
 from shopkeeper_brain.retrieval.fusion.base import BaseFusion
 from shopkeeper_brain.retrieval.registry import RetrieverRegistry
+from shopkeeper_brain.storage.base import BaseVectorStore
 from shopkeeper_brain.utils.logging import get_logger, get_trace_id
 
 logger = get_logger(__name__)
@@ -118,6 +122,10 @@ class RAGState:
     answer: Answer | None = None
     fused_chunk_ids: tuple[str, ...] = ()
     rerank_input_chunk_ids: tuple[str, ...] = ()
+    # 单独保留整题精排，才能量化按跳和证据覆盖究竟救回了多少条图证据。
+    semantic_chunk_ids: tuple[str, ...] | None = None
+    # 仅暴露不可变的文档 ID，避免把底层过滤表达式带进 API 或评测报告。
+    scoped_doc_ids: tuple[str, ...] = ()
     evidence_required_hops: int = 0
     evidence_covered_hops: int = 0
     evidence_iteration_queries: int = 0
@@ -130,6 +138,21 @@ class RAGState:
     llm_calls: int = 0
     refused: bool = False
     quality_score: float = 0.0
+
+
+@dataclass(frozen=True)
+class _RankingPass:
+    """单轮排序快照。区分模型看到的输入、模型原始名次和最终名次。
+
+    证据补全会把原本没有进入融合榜的切片送去打分。若仅用融合榜的
+    前 N 个 ID 反推精排输入，评测可能把候选缺失错误地归因给模型。
+    """
+
+    ordered: tuple[RetrievedChunk, ...]
+    input_ids: tuple[str, ...]
+    semantic_ids: tuple[str, ...] | None
+    applied: bool
+    completed: int
 
 
 @dataclass(frozen=True)
@@ -199,8 +222,9 @@ class FusionCompleted:
 class RerankCompleted:
     """精排阶段完成事件。
 
-    `applied=False` 表示开关关闭、未注入实现或精排失败后降级为融合顺序，
-    此时 `chunks` 仍然是最终顺序，只是分数不是 cross-encoder 给的。
+    `chunks` 只含最终榜。另给出实际输入和整题模型原始榜的 ID，
+    调试页就能追踪一段原文在何处掉榜，且不必再次传输全部正文。
+    模型未执行或打分失败时，`semantic_ids` 留空，`applied` 为 False。
     """
 
     chunks: tuple[RetrievedChunk, ...]
@@ -208,6 +232,8 @@ class RerankCompleted:
     applied: bool
     elapsed_ms: float
     attempt: int = 1
+    input_ids: tuple[str, ...] = ()
+    semantic_ids: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -298,6 +324,7 @@ class RAGPipeline:
         context_top_k: int = 5,
         tenant_id: str = "default",
         evidence_budget: EvidenceBudget | None = None,
+        product_catalog: BaseVectorStore | None = None,
         agentic: AgenticConfig | None = None,
     ) -> None:
         """初始化。
@@ -325,6 +352,7 @@ class RAGPipeline:
             rerank_output_top_k: 精排后保留的候选数。应大于等于评测深度。
             context_top_k: 送进 Prompt 的切片数量上限。
             tenant_id: 租户 ID。
+            product_catalog: 从现有索引读取适用型号和图谱锚点。未提供时保持全库检索。
             evidence_budget: 多跳策略的候选预算。省略时保持原流水线。
             agentic: 自修正参数快照（重试次数、质量阈值、记忆轮数等）。
                 省略时使用 `AgenticConfig()` 的默认值，行为与阶段 5 一致。
@@ -334,6 +362,7 @@ class RAGPipeline:
         self._registry = RetrieverRegistry(retrievers)
         self._graph_retriever = retrievers.get(RecallSource.GRAPH)
         self._evidence_budget = evidence_budget
+        self._product_catalog = product_catalog
         self._ablation = ablation
         self._augmenter = augmenter
         self._generator = generator
@@ -467,12 +496,22 @@ class RAGPipeline:
             requested[RecallSource.GRAPH] += extra
 
         started = perf_counter()
+        # 范围取自原始问题，不能让改写或假设文档引入的型号成为硬约束。
+        scope = None
+        if self._ablation.enable_product_scope and self._product_catalog is not None:
+            try:
+                scope = self._product_catalog.resolve_product_scope(
+                    question, tenant_id=self._tenant_id
+                )
+            except ShopkeeperBrainError as error:
+                logger.warning("型号目录读取失败，退回全库检索", error=str(error))
         collected: dict[RecallSource, list[RetrievedChunk]] = {}
         elapsed_by_source: dict[RecallSource, float] = {}
         for source, chunks, elapsed_ms in self._registry.retrieve_each(
             retrieval_query,
             requested,
             tenant_id=self._tenant_id,
+            scope=scope,
         ):
             collected[source] = chunks
             elapsed_by_source[source] = elapsed_ms
@@ -493,6 +532,7 @@ class RAGPipeline:
             ),
             hops=hops,
             extra=extra,
+            scope=scope,
             elapsed_ms=_elapsed_ms(started),
         )
 
@@ -524,25 +564,24 @@ class RAGPipeline:
         fusion_ms = _elapsed_ms(started)
 
         started = perf_counter()
-        if hops and budget:
-            ordered, applied, candidates, fused, queries, completed = (
-                self._rank_with_evidence(
-                    question,
-                    hops,
-                    recall_map,
-                    fused,
-                    fusion_limit,
-                    candidate_limit,
-                    budget,
+        ranking = self._rank_evidence_pass(question, hops, fused, candidate_limit)
+        queries = 0
+        if hops and budget and self._ablation.enable_iterative_retrieval:
+            context = self._select_context(list(ranking.ordered), True)
+            missing = missing_hops(hops, context)[: budget.iteration_queries]
+            queries = len(missing)
+            if missing and self._expand_missing_evidence(
+                missing, context, recall_map, budget, recall.scope
+            ):
+                # 有新证据才重跑。所有名次和精排输入都来自同一轮快照。
+                fused, method = self._fuse_with_graph_evidence(recall_map, fusion_limit)
+                ranking = self._rank_evidence_pass(
+                    question, hops, fused, candidate_limit
                 )
-            )
-        else:
-            ordered, applied, candidates = self._rerank(fused, query=question)
-            queries, completed = 0, 0
         rerank_ms = _elapsed_ms(started)
 
         started = perf_counter()
-        contexts = self._select_context(ordered, bool(hops))
+        contexts = self._select_context(list(ranking.ordered), bool(hops))
         covered_hops = len(hops) - len(missing_hops(hops, contexts))
         context_ms = _elapsed_ms(started)
 
@@ -556,15 +595,17 @@ class RAGPipeline:
         )
         return RankOutcome(
             fused=tuple(fused),
-            ordered=tuple(ordered),
+            ordered=ranking.ordered,
             contexts=tuple(augmented),
             graph_context=graph_context,
             method=method,
-            rerank_applied=applied,
-            rerank_candidates=candidates,
+            rerank_applied=ranking.applied,
+            rerank_candidates=len(ranking.input_ids),
+            rerank_input_ids=ranking.input_ids,
+            semantic_ids=ranking.semantic_ids,
             covered_hops=covered_hops,
             iteration_queries=queries,
-            completed_chunks=completed,
+            completed_chunks=ranking.completed,
             fusion_ms=fusion_ms,
             rerank_ms=rerank_ms,
             context_ms=context_ms,
@@ -686,6 +727,8 @@ class RAGPipeline:
         yield RerankCompleted(
             chunks=rank_outcome.ordered,
             candidates=rank_outcome.rerank_candidates,
+            input_ids=rank_outcome.rerank_input_ids,
+            semantic_ids=rank_outcome.semantic_ids,
             applied=rank_outcome.rerank_applied,
             elapsed_ms=rank_outcome.rerank_ms,
         )
@@ -755,7 +798,6 @@ class RAGPipeline:
             `RAGState` 快照。
         """
         hops = recall.hops if recall is not None else ()
-        candidates = rank.rerank_candidates if rank is not None else 0
         return RAGState(
             trace_id=trace_id,
             question=question,
@@ -773,11 +815,9 @@ class RAGPipeline:
                 if rank is not None
                 else ()
             ),
-            rerank_input_chunk_ids=(
-                tuple(chunk.chunk_id for chunk in rank.fused[:candidates])
-                if rank is not None
-                else ()
-            ),
+            rerank_input_chunk_ids=rank.rerank_input_ids if rank else (),
+            semantic_chunk_ids=rank.semantic_ids if rank else None,
+            scoped_doc_ids=recall.scope.doc_ids if recall and recall.scope else (),
             evidence_required_hops=len(hops),
             evidence_covered_hops=rank.covered_hops if rank is not None else 0,
             evidence_iteration_queries=(
@@ -1080,6 +1120,8 @@ class RAGPipeline:
             yield RerankCompleted(
                 chunks=rank.ordered,
                 candidates=rank.rerank_candidates,
+                input_ids=rank.rerank_input_ids,
+                semantic_ids=rank.semantic_ids,
                 applied=rank.rerank_applied,
                 elapsed_ms=rank.rerank_ms,
                 attempt=attempt,
@@ -1274,6 +1316,7 @@ class RAGPipeline:
             (
                 self._ablation.enable_hop_aware_reranking,
                 self._ablation.enable_graph_score_fusion,
+                self._ablation.enable_graph_coverage,
                 self._ablation.enable_dynamic_top_k,
                 self._ablation.enable_iterative_retrieval,
                 self._ablation.enable_evidence_completion,
@@ -1296,48 +1339,6 @@ class RAGPipeline:
             if chunk.chunk_id in ids
         ]
         return merge_candidates(fused, evidence), method
-
-    def _rank_with_evidence(
-        self,
-        question: str,
-        hops: tuple[EvidenceHop, ...],
-        recall: dict[RecallSource, list[RetrievedChunk]],
-        fused: list[RetrievedChunk],
-        fusion_limit: int,
-        candidate_limit: int,
-        budget: EvidenceBudget,
-    ) -> tuple[list[RetrievedChunk], bool, int, list[RetrievedChunk], int, int]:
-        """正常执行一轮排序，证据不足时仅对缺口执行一轮有界的补查。"""
-        fused, completed = self._complete_evidence(fused, budget, candidate_limit)
-        ordered, applied, candidates = self._rank_evidence_pass(
-            question, hops, fused, candidate_limit, budget
-        )
-        queries = 0
-        if self._ablation.enable_iterative_retrieval:
-            context = self._select_context(ordered, True)
-            missing = missing_hops(hops, context)[: budget.iteration_queries]
-            if missing:
-                queries = len(missing)
-                if self._expand_missing_evidence(missing, context, recall, budget):
-                    fused, _ = self._fuse_with_graph_evidence(recall, fusion_limit)
-                    fused, completed = self._complete_evidence(
-                        fused, budget, candidate_limit
-                    )
-                    ordered, applied, candidates = self._rank_evidence_pass(
-                        question,
-                        hops,
-                        fused,
-                        candidate_limit,
-                        budget,
-                    )
-        return (
-            ordered[: self._rerank_output_top_k],
-            applied,
-            candidates,
-            fused,
-            queries,
-            completed,
-        )
 
     def _select_context(
         self, ordered: list[RetrievedChunk], multi_hop: bool
@@ -1392,44 +1393,69 @@ class RAGPipeline:
         hops: tuple[EvidenceHop, ...],
         fused: list[RetrievedChunk],
         candidate_limit: int,
-        budget: EvidenceBudget,
-    ) -> tuple[list[RetrievedChunk], bool, int]:
-        originals = {chunk.chunk_id: chunk for chunk in fused}
-        ranked, applied, candidates = self._rerank(
-            scoring_chunks(fused),
+    ) -> _RankingPass:
+        """统一整题与多跳精排，所有证据选择都在截断前完成。"""
+        budget = self._evidence_budget
+        candidates = fused
+        completed = 0
+        if hops and budget:
+            candidates, completed = self._complete_evidence(
+                fused, budget, candidate_limit
+            )
+
+        # 精排器通常只输出前二十条，但一条证据可能只回答问题的一半。
+        # 在同样的输入预算内先保留全部得分，给按跳排序和图谱覆盖留出选择空间。
+        inputs = scoring_chunks(candidates) if hops else candidates
+        ranked, applied, count = self._rerank(
+            inputs,
             query=question,
             candidate_limit=candidate_limit,
             output_limit=candidate_limit,
         )
-        ranked = [
-            replace(chunk, text=originals[chunk.chunk_id].text) for chunk in ranked
-        ]
-        if self._ablation.enable_graph_score_fusion and any(
-            chunk.graph_support > 0 for chunk in ranked
-        ):
-            ranked = graph_score_fusion(ranked, budget.graph_weight)
-        if (
-            self._ablation.enable_hop_aware_reranking
-            and applied
-            and self._reranker is not None
-        ):
-            try:
-                ranked = hop_aware_order(
-                    hops,
-                    ranked,
-                    self._reranker,
-                    pool_size=budget.hop_candidates,
-                    context_limit=self._context_top_k,
-                )
-            except ShopkeeperBrainError as error:
-                logger.warning("跳数感知精排失败，保留全局排序", error=str(error))
-        if self._ablation.enable_evidence_completion:
+        semantic_ids = tuple(c.chunk_id for c in ranked) if applied else None
+        hop_evidence: list[RetrievedChunk] = []
+        if hops and budget:
+            originals = {c.chunk_id: c for c in candidates}
+            ranked = [replace(c, text=originals[c.chunk_id].text) for c in ranked]
+            if self._ablation.enable_graph_score_fusion and any(
+                chunk.graph_support > 0 for chunk in ranked
+            ):
+                ranked = graph_score_fusion(ranked, budget.graph_weight)
+            if self._ablation.enable_hop_aware_reranking and applied and self._reranker:
+                try:
+                    hop_evidence = select_hop_evidence(
+                        hops,
+                        ranked,
+                        self._reranker,
+                        pool_size=budget.hop_candidates,
+                        context_limit=self._context_top_k,
+                        contextual=self._ablation.enable_contextual_reranking,
+                    )
+                    ranked = merge_candidates(hop_evidence, ranked)
+                except ShopkeeperBrainError as error:
+                    logger.warning("按跳精排失败，保留全局排序", error=str(error))
+
+        if self._ablation.enable_graph_coverage and self._ablation.enable_graph_recall:
+            ranked = graph_coverage_order(
+                question,
+                hops,
+                ranked,
+                limit=self._context_top_k,
+                hop_evidence=tuple(hop_evidence),
+            )
+        if hops and self._ablation.enable_evidence_completion:
             selected = complete_context(ranked, self._context_top_k)
             ranked = merge_candidates(selected, ranked)
-        return (
-            [replace(chunk, rank=rank) for rank, chunk in enumerate(ranked, 1)],
-            applied,
-            candidates,
+        if hops or applied or count:
+            ranked = ranked[: self._rerank_output_top_k]
+        if hops:
+            ranked = [replace(c, rank=i) for i, c in enumerate(ranked, 1)]
+        return _RankingPass(
+            ordered=tuple(ranked),
+            input_ids=tuple(c.chunk_id for c in candidates[:count]),
+            semantic_ids=semantic_ids,
+            applied=applied,
+            completed=completed,
         )
 
     def _expand_missing_evidence(
@@ -1438,13 +1464,17 @@ class RAGPipeline:
         context: list[RetrievedChunk],
         recall: dict[RecallSource, list[RetrievedChunk]],
         budget: EvidenceBudget,
+        scope: ProductScope | None,
     ) -> bool:
         requested = {source: budget.iteration_candidates for source in recall}
         changed = False
         for hop in missing:
             try:
                 found = self._registry.retrieve_all(
-                    bridge_query(hop, context), requested, tenant_id=self._tenant_id
+                    bridge_query(hop, context),
+                    requested,
+                    tenant_id=self._tenant_id,
+                    scope=scope,
                 )
             except ShopkeeperBrainError as error:
                 logger.warning("迭代检索失败，保留首轮结果", error=str(error))
@@ -1509,21 +1539,18 @@ class RAGPipeline:
             logger.warning("开关要求精排，但未注入精排实现，保持融合顺序")
             return ordered, False, 0
         if len(ordered) <= 1:
-            # 只有一条候选时重排没有意义，但精排模型的输出截断仍应生效，
-            # 否则评测深度与生成上下文会随召回数量漂移。
-            return ordered[:output_limit], True, len(ordered)
+            # 无需比较就能确定顺序。报告要区分「无需打分」和「模型打了高分」。
+            return ordered[:output_limit], False, 0
 
         candidates = ordered[: candidate_limit or self._rerank_candidate_top_k]
         try:
-            return (
-                self._reranker.rerank(
-                    query,
-                    candidates,
-                    top_k=output_limit,
-                ),
-                True,
-                len(candidates),
-            )
+            if self._ablation.enable_contextual_reranking:
+                ranked = rerank_in_context(
+                    self._reranker, query, candidates, top_k=output_limit
+                )
+            else:
+                ranked = self._reranker.rerank(query, candidates, top_k=output_limit)
+            return ranked, True, len(candidates)
         except ShopkeeperBrainError as error:
             # 精排是增强而非依赖。模型加载失败或推理异常时，保留融合顺序
             # 仍然能作答；若在这里抛错，一个可选组件会拖垮整个问答链路。

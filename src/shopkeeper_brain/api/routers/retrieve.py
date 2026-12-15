@@ -1,17 +1,17 @@
 """检索调试路由。
 
-职责：只跑检索链路（不调用生成模型），返回分路召回、融合排序与
+职责：返回分路召回、融合排序与
 最终上下文的完整明细，供调试页定位「为什么这条没被召回」。
 
 在分层中的位置：api/ 路由层。
 
 设计要点：
-- **零 LLM 成本**：查询改写与 HyDE 若被开关启用，仍会调用 LLM；默认配置
-  已关闭这两项，调试页初始加载不会产生费用。
+- 答案生成、查询改写、HyDE 与自修正各自独立。只看检索时应关闭这四项。
 - **返回全部候选而不是截断后的上下文**：调试的核心是看「第 11 名被谁
   挤掉了」，只给 Prompt 里的 5 条无法回答这个问题。
 """
 
+from dataclasses import asdict
 from time import perf_counter
 
 from fastapi import APIRouter, Depends
@@ -33,7 +33,9 @@ from shopkeeper_brain.api.schemas import (
 )
 from shopkeeper_brain.api.serializers import chunk_to_data
 from shopkeeper_brain.api.stream.trace import retrieval_trace_stream
-from shopkeeper_brain.core.ablation import config_fingerprint
+from shopkeeper_brain.config.settings import Settings
+from shopkeeper_brain.core.ablation import AblationConfig, config_fingerprint
+from shopkeeper_brain.pipeline.budget import RetrievalBudget
 from shopkeeper_brain.utils.logging import get_logger, get_trace_id
 
 logger = get_logger(__name__)
@@ -49,6 +51,15 @@ _SSE_HEADERS = {
 }
 
 
+def _resolve_budget(
+    settings: Settings, ablation: AblationConfig, payload: RetrieveRequest
+) -> RetrievalBudget:
+    """与脚本共用预算规则，返回给前端的数值也取自同一个不可变对象。"""
+    if payload.budget_mode == "evaluation":
+        return RetrievalBudget.for_evaluation(settings, payload.top_k)
+    return RetrievalBudget.for_query(settings, ablation, uniform_top_k=payload.top_k)
+
+
 @router.post(
     "",
     response_model=ApiResponse[RetrieveData],
@@ -57,7 +68,7 @@ _SSE_HEADERS = {
         "执行一次完整检索（查询理解 → 多路召回 → 融合 → 精排 → 上下文截断），"
         "返回每一路的原始结果与最终排序。支持通过 `ablation` 临时覆盖消融开关，"
         "开关关闭时走明确降级路径（例如关闭精排则保持融合顺序）。"
-        "本接口不调用生成模型；除非显式开启查询改写或 HyDE。"
+        "本接口不生成答案。查询改写、HyDE 或自修正可能调用大模型。"
     ),
     responses={
         400: {"model": ErrorResponse, "description": "查询为空或开关组合非法"},
@@ -72,9 +83,8 @@ def retrieve(
     """执行检索并返回全过程。"""
     ablation = resolve_ablation(container.settings, payload.ablation)
     agentic = resolve_agentic(container.settings, payload.agentic)
-    pipeline = container.build_rag_pipeline(
-        ablation, top_k=payload.top_k, agentic=agentic
-    )
+    budget = _resolve_budget(container.settings, ablation, payload)
+    pipeline = container.build_rag_pipeline(ablation, budget=budget, agentic=agentic)
     started = perf_counter()
     state = pipeline.retrieve(payload.query)
     elapsed_ms = (perf_counter() - started) * 1000
@@ -86,6 +96,7 @@ def retrieve(
         ablation=ablation.as_dict(),
         agentic=agentic.as_dict(),
         config_fingerprint=config_fingerprint(ablation, agentic),
+        retrieval_budget=asdict(budget),
         elapsed_ms=round(elapsed_ms, 1),
         recall={
             str(source): [chunk_to_data(chunk) for chunk in chunks]
@@ -128,9 +139,8 @@ async def retrieve_stream(
     """执行检索并按阶段流式返回事件。"""
     ablation = resolve_ablation(container.settings, payload.ablation)
     agentic = resolve_agentic(container.settings, payload.agentic)
-    pipeline = container.build_rag_pipeline(
-        ablation, top_k=payload.top_k, agentic=agentic
-    )
+    budget = _resolve_budget(container.settings, ablation, payload)
+    pipeline = container.build_rag_pipeline(ablation, budget=budget, agentic=agentic)
     fingerprint = config_fingerprint(ablation, agentic)
     trace_id = get_trace_id()
     logger.info(
@@ -152,6 +162,7 @@ async def retrieve_stream(
             ablation=ablation.as_dict(),
             agentic=agentic.as_dict(),
             config_fingerprint=fingerprint,
+            retrieval_budget=asdict(budget),
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,

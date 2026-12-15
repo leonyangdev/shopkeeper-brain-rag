@@ -221,6 +221,10 @@ class Settings(BaseSettings):
     enable_dynamic_top_k: bool = False
     enable_iterative_retrieval: bool = False
     enable_evidence_completion: bool = True
+    # 型号限定与打分文本增强分别消融，才能区分选对手册和读懂章节的收益。
+    enable_product_scope: bool = True
+    enable_contextual_reranking: bool = True
+    enable_graph_coverage: bool = True
 
     # ── 知识图谱（阶段 5 启用） ──
     neo4j_enabled: bool = False
@@ -381,6 +385,9 @@ class Settings(BaseSettings):
             enable_dynamic_top_k=self.enable_dynamic_top_k,
             enable_iterative_retrieval=self.enable_iterative_retrieval,
             enable_evidence_completion=self.enable_evidence_completion,
+            enable_product_scope=self.enable_product_scope,
+            enable_graph_coverage=self.enable_graph_coverage,
+            enable_contextual_reranking=self.enable_contextual_reranking,
         )
 
     def to_agentic_config(self) -> AgenticConfig:

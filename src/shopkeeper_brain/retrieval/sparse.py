@@ -17,6 +17,7 @@
 """
 
 from shopkeeper_brain.core.enums import RecallSource
+from shopkeeper_brain.core.product_scope import ProductScope
 from shopkeeper_brain.core.retrieval import RetrievedChunk
 from shopkeeper_brain.embedding.base import BaseEmbedder
 from shopkeeper_brain.exceptions import RetrievalError, ShopkeeperBrainError
@@ -51,6 +52,7 @@ class SparseRetriever(BaseRetriever):
         *,
         tenant_id: str | None = None,
         expr: str | None = None,
+        scope: ProductScope | None = None,
     ) -> list[RetrievedChunk]:
         """用稀疏向量检索候选切片。
 
@@ -58,6 +60,7 @@ class SparseRetriever(BaseRetriever):
             query: 用户问题。空白问题直接返回空列表。
             top_k: 返回数量上限。
             tenant_id: 租户过滤。
+            scope: 用户明确指定的型号范围。缺省时沿用全库检索。
             expr: 额外标量过滤表达式。
 
         Returns:
@@ -85,7 +88,7 @@ class SparseRetriever(BaseRetriever):
                 sparse_vector,
                 top_k,
                 tenant_id=tenant_id,
-                expr=expr,
+                expr=scope.combine(expr) if scope else expr,
             )
         except ShopkeeperBrainError as error:
             # 与稠密召回一致：统一成 RetrievalError，调用方只处理一种失败。

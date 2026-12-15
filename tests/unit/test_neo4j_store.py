@@ -15,6 +15,7 @@ import pytest
 
 from shopkeeper_brain.config.settings import Settings
 from shopkeeper_brain.core.graph import Entity, Relation
+from shopkeeper_brain.core.retrieval import GraphPathPreference
 from shopkeeper_brain.exceptions import ConfigError
 from shopkeeper_brain.storage.factory import get_graph_store, reset_graph_store_cache
 from shopkeeper_brain.storage.neo4j_store import Neo4jGraphStore, _split_entity_id
@@ -215,6 +216,20 @@ def test_query_neighbors_keeps_true_relation_direction() -> None:
     # 正向分支：起点在左；反向分支：起点在右，路径仍然从头到尾顺着关系方向。
     assert "->(other:Entity)" in query
     assert "(other:Entity)-[*" in query
+
+
+def test_path_scope_is_parameterized_before_truncation() -> None:
+    """若先截断再过滤，同名部件在其他手册中的高分路径会挤走正确证据。"""
+    store = _store()
+    driver = _FakeDriver()
+    store._driver_instance = driver
+    scope = GraphPathPreference(doc_ids=('a"b', "second"))
+    store.query_neighbors(["Component:接口"], hops=2, limit=2, preference=scope)
+    query, parameters = driver.calls[0]
+    assert parameters["doc_ids"] == list(scope.doc_ids)
+    assert 'a"b' not in query
+    assert query.index("head(rels).doc_id IN $doc_ids") < query.index("LIMIT $limit")
+    assert "all(rel IN rels WHERE coalesce(rel.doc_id" in query
 
 
 def test_list_entity_names_returns_id_name_pairs() -> None:
