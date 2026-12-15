@@ -1,9 +1,10 @@
 import { API_BASE } from "@/lib/api";
-import type { AblationSwitches, AgenticParams, TraceFrame } from "@/lib/types";
+import type { AblationSwitches, AgenticParams, BudgetMode, TraceFrame } from "@/lib/types";
 
 export interface TraceRequest {
   query: string;
   topK: number;
+  budgetMode: BudgetMode;
   ablation: AblationSwitches;
   agentic: AgenticParams;
   generate: boolean;
@@ -27,6 +28,7 @@ export async function streamRetrieveTrace(
     body: JSON.stringify({
       query: request.query,
       top_k: request.topK,
+      budget_mode: request.budgetMode,
       ablation: request.ablation,
       // 参数与开关一起下发：只传开关的话，重试次数/阈值只能靠改 .env
       // 重启，调试页就无法做参数消融。

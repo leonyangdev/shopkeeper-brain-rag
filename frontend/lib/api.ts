@@ -12,6 +12,7 @@
 import type {
   AblationSwitches,
   ApiEnvelope,
+  BudgetMode,
   ConversationDetailData,
   ConversationListData,
   CreateConversationData,
@@ -185,6 +186,7 @@ export async function retrieve(
   query: string,
   options?: {
     topK?: number;
+    budgetMode?: BudgetMode;
     ablation?: AblationSwitches;
   },
 ): Promise<RetrieveData> {
@@ -194,6 +196,7 @@ export async function retrieve(
     body: JSON.stringify({
       query,
       top_k: options?.topK ?? 20,
+      budget_mode: options?.budgetMode,
       ablation: options?.ablation,
     }),
   });

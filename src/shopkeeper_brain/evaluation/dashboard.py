@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from shopkeeper_brain.evaluation.dataset import EXPECTED_DIMENSION_DISTRIBUTION
 from shopkeeper_brain.exceptions import EvaluationError
 from shopkeeper_brain.utils.logging import get_logger
 
@@ -124,9 +125,7 @@ _STEPS: tuple[dict[str, Any], ...] = (
         "label": "I · + 多跳证据排序",
         "group": "ablation",
         "config": "H + 按跳精排 + 证据链补全",
-        "notes": (
-            "80 题；只比 H 多两项证据开关，验证多跳证据能否在固定 5 段预算内进入上下文"
-        ),
+        "notes": "I 在 H 基础上启用按跳精排和证据链补全，检验证据能否进入前五。",
         "focus": True,
     },
     {
@@ -134,13 +133,23 @@ _STEPS: tuple[dict[str, Any], ...] = (
         "report": "phase6/H_self_correction.json",
         "label": "J · + 自修正回环",
         "group": "ablation",
-        "config": "G + LangGraph 自修正（最多重试 2 次）",
+        "config": "H + LangGraph 自修正（最多重试 2 次）",
         "notes": (
-            "80 题；单一变量只比 G 多开 enable_self_correction。"
-            "指标之外必须同时看「平均 LLM 调用次数」与 p95 延迟 —— "
-            "多轮改写纠正查询偏差的代价就体现在这两列"
+            "与 H 同用 provenance 图谱策略，仅开启自修正。"
+            "同时关注平均 LLM 调用次数和 P95 延迟。"
         ),
-        "focus": False,
+    },
+    {
+        "key": "K_graph_ranking",
+        "report": "graph_ranking/K_all.json",
+        "label": "K · 型号约束与图证据精排",
+        "group": "ablation",
+        "config": "I + 限定适用手册 + 带语境精排 + 图谱证据覆盖",
+        "notes": (
+            "I 与 K 使用相同的上下文预算（Top 5）。两组差值反映组合效果，"
+            "无法据此单独判断任一开关的贡献。"
+        ),
+        "focus": True,
     },
 )
 
@@ -156,8 +165,8 @@ _ROADMAP: tuple[dict[str, str], ...] = ()
 
 _REVIEWED_JUDGEMENTS = {"正确", "部分正确", "错误", "拒答"}
 
-# 缓存：(签名, 结果)。签名取所有参与文件的 mtime，文件一变就重算。
-_cache: tuple[tuple[float, ...], dict[str, Any]] | None = None
+# 拷贝报告时可能保留相同的修改时间，签名还要包含路径，避免误用旧组数据。
+_cache: tuple[tuple[tuple[Path, int], ...], dict[str, Any]] | None = None
 
 
 def build_dashboard(eval_dir: Path) -> dict[str, Any]:
@@ -180,7 +189,9 @@ def build_dashboard(eval_dir: Path) -> dict[str, Any]:
     ragas_dir = report_dir / "phase7"
     if ragas_dir.is_dir():
         candidates += sorted(ragas_dir.glob("*.json"))
-    signature = tuple(path.stat().st_mtime for path in candidates if path.exists())
+    signature = tuple(
+        (path, path.stat().st_mtime_ns) for path in candidates if path.exists()
+    )
 
     global _cache
     if _cache is not None and _cache[0] == signature:
@@ -192,6 +203,16 @@ def build_dashboard(eval_dir: Path) -> dict[str, Any]:
         if not path.exists():
             continue
         report = _read_json(path)
+        # K 的日常回归只跑开发集。即使有人把文件复制成 K_all.json，
+        # 也要按内容验证它确实覆盖了五个维度，防止看板误报满分。
+        if item["key"] == "K_graph_ranking" and (
+            report.get("split") != "all"
+            or report.get("dimension_counts") != EXPECTED_DIMENSION_DISTRIBUTION
+            or report.get("questions_total")
+            != sum(EXPECTED_DIMENSION_DISTRIBUTION.values())
+        ):
+            logger.warning("跳过非全量的图谱排序报告", path=str(path))
+            continue
         steps.append(_to_step(item, report))
 
     if not steps:
@@ -200,18 +221,16 @@ def build_dashboard(eval_dir: Path) -> dict[str, Any]:
             "先运行 scripts/eval_retrieval.py 生成报告。"
         )
 
+    # 同时保留旧归档的聚焦标记。新报告缺失时自动退回 I，只有开发集结果
+    # 的环境不应把它和全量报告并排，也不能让后续实验 J 抢占主对比位置。
+    focus = next((step for step in reversed(steps) if step["focus"]), steps[-1])
+    for step in steps:
+        step["focus"] = step is focus
     dashboard = {
         "generated_at": datetime.now(UTC).isoformat(),
-        "eval_set": steps[0].get("eval_set", ""),
-        # 题数取聚焦步骤而非第一步：历史版本与当前评测集的计分题数可能不同，
-        # 头部展示当前口径才有意义。
-        "questions": next(
-            (step["questions"] for step in steps if step.get("focus")),
-            steps[-1]["questions"],
-        ),
-        "focus_key": next(
-            (step["key"] for step in steps if step.get("focus")), steps[-1]["key"]
-        ),
+        "eval_set": focus["eval_set"],
+        "questions": focus["questions"],
+        "focus_key": focus["key"],
         "steps": steps,
         "generation": _build_generation(generation_dir),
         "ragas": _build_ragas(report_dir),
@@ -225,6 +244,25 @@ def build_dashboard(eval_dir: Path) -> dict[str, Any]:
         ragas=len(dashboard["ragas"]),
     )
     return dashboard
+
+
+def _retention_note(report: dict[str, Any]) -> str:
+    """只展示已记录的图谱证据，避免把旧报告的缺失统计解释成零损失。"""
+    overall = (report.get("graph_gold_retention") or {}).get("overall") or {}
+    inputs = overall.get("rerank_input_hits")
+    lost = overall.get("rerank_input_lost_at_5")
+    if not inputs or lost is None:
+        return ""
+    # 同一切片可能同时命中多路，无法将这批证据视作图谱独有贡献。
+    note = (
+        f"图谱召回且送入精排的 {inputs} 条黄金证据中，"
+        f"{inputs - lost} 条进入最终前五，{lost} 条未进入。按题目与切片配对计数。"
+    )
+    recovered = overall.get("recovered_after_semantic_at_5")
+    displaced = overall.get("lost_after_semantic_at_5")
+    if recovered is not None and displaced is not None:
+        note += f"与整题精排相比，后续排序救回 {recovered} 条，挤出 {displaced} 条。"
+    return note
 
 
 def _to_step(item: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
@@ -263,7 +301,7 @@ def _to_step(item: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
         "label": item["label"],
         "group": item["group"],
         "config": item["config"],
-        "notes": item["notes"],
+        "notes": item["notes"] + _retention_note(report),
         "rebaseline": bool(item.get("rebaseline", False)),
         "focus": bool(item.get("focus", False)),
         "questions": int(report.get("questions_scored", 0)),

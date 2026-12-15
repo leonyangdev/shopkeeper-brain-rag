@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from shopkeeper_brain.api.app import create_app
 from shopkeeper_brain.config.settings import Settings, get_settings
 from shopkeeper_brain.evaluation.dashboard import build_dashboard
+from shopkeeper_brain.evaluation.dataset import EXPECTED_DIMENSION_DISTRIBUTION
 from shopkeeper_brain.exceptions import EvaluationError
 
 
@@ -102,6 +103,53 @@ def test_dashboard_marks_unreviewed_generation(tmp_path: Path) -> None:
     generation = dashboard["generation"][0]
     assert generation["refused"] == 0
     assert generation["reviewed"] is False
+
+
+def test_dashboard_focus_requires_full_graph_ranking_report(tmp_path: Path) -> None:
+    """只有全量归档才能替换 I，开发集和自修正分支均不可作为默认对照。"""
+    root = _write_eval_dir(tmp_path)
+    reports = root / "reports"
+    for filename in (
+        "phase5_evidence/I_hop_completion.json",
+        "phase6/H_self_correction.json",
+        "graph_ranking/K_dev.json",
+    ):
+        path = reports / filename
+        path.parent.mkdir()
+        path.write_text(json.dumps(_report(0.7)), encoding="utf-8")
+
+    legacy = build_dashboard(root)
+    assert legacy["focus_key"] == "I_hop_evidence"
+    assert legacy["steps"][-1]["key"] == "J_self_correction"
+    assert "黄金证据" not in legacy["steps"][-2]["notes"]
+
+    report = _report(0.8)
+    report["questions_scored"] = 68
+    report["graph_gold_retention"] = {
+        "overall": {"rerank_input_hits": 17, "rerank_input_lost_at_5": 4}
+    }
+    full = reports / "graph_ranking/K_all.json"
+    report.update(split="dev", questions_total=20)
+    full.write_text(json.dumps(report), encoding="utf-8")
+    assert build_dashboard(root)["focus_key"] == "I_hop_evidence"
+
+    # 即使 split 标为 all，也可能通过 --limit 或 --ids-file 只跑了部分题目。
+    report.update(split="all", dimension_counts={"single_hop": 20})
+    full.write_text(json.dumps(report), encoding="utf-8")
+    assert build_dashboard(root)["focus_key"] == "I_hop_evidence"
+
+    report.update(questions_total=80, dimension_counts=EXPECTED_DIMENSION_DISTRIBUTION)
+    full.write_text(json.dumps(report), encoding="utf-8")
+    dashboard = build_dashboard(root)
+    assert dashboard["questions"] == 68
+    assert dashboard["focus_key"] == "K_graph_ranking"
+    assert [step["key"] for step in dashboard["steps"] if step["focus"]] == [
+        "K_graph_ranking"
+    ]
+    assert "13 条进入最终前五，4 条未进入" in dashboard["steps"][-1]["notes"]
+
+    full.unlink()
+    assert build_dashboard(root)["focus_key"] == "I_hop_evidence"
 
 
 def test_dimension_without_gold_keeps_only_count(tmp_path: Path) -> None:

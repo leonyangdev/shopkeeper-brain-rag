@@ -16,6 +16,7 @@ import type {
   QueryStagePayload,
   RecallStagePayload,
   RerankStagePayload,
+  RetrievalBudget,
   RetrievedChunk,
 } from "@/lib/types";
 import { ABLATION_LABELS, AGENTIC_FIELDS } from "@/lib/types";
@@ -58,7 +59,7 @@ const RECALL_SOURCE_OF_NODE: Record<"dense" | "sparse" | "graphRecall", string> 
 export function StagePanel({
   nodeKey,
   question,
-  topK,
+  budget,
   switches,
   agentic,
   stageData,
@@ -68,7 +69,7 @@ export function StagePanel({
 }: {
   nodeKey: NodeKey;
   question: string;
-  topK: number;
+  budget?: RetrievalBudget;
   switches: AblationSwitches;
   agentic: AgenticParams;
   stageData: StageData;
@@ -94,7 +95,7 @@ export function StagePanel({
         {nodeKey === "question" && (
           <QuestionDetail
             question={question}
-            topK={topK}
+            budget={budget}
             switches={switches}
             agentic={agentic}
           />
@@ -106,12 +107,13 @@ export function StagePanel({
           <ChunkList
             chunks={stageData.recall[RECALL_SOURCE_OF_NODE[nodeKey]]?.chunks ?? []}
             emptyText="该路召回还没有产出数据。"
+            trace={nodeKey === "graphRecall" ? stageData : undefined}
           />
         )}
         {nodeKey === "fusion" && (
           <FusionDetail payload={stageData.fusion} />
         )}
-        {nodeKey === "rerank" && <RerankDetail payload={stageData.rerank} />}
+        {nodeKey === "rerank" && <RerankDetail trace={stageData} />}
         {nodeKey === "context" && (
           <>
             <ChunkList
@@ -137,12 +139,12 @@ export function StagePanel({
 
 function QuestionDetail({
   question,
-  topK,
+  budget,
   switches,
   agentic,
 }: {
   question: string;
-  topK: number;
+  budget?: RetrievalBudget;
   switches: AblationSwitches;
   agentic: AgenticParams;
 }) {
@@ -151,8 +153,17 @@ function QuestionDetail({
       <Section title="问题原文">
         <p className="whitespace-pre-wrap text-sm leading-6">{question}</p>
       </Section>
-      <Section title="参数">
-        <p className="text-sm text-muted-foreground">每路召回深度：{topK}</p>
+      <Section title="各阶段候选上限">
+        {budget ? (
+          <div className="space-y-1 text-sm tabular-nums text-muted-foreground">
+            <p>稠密 {budget.dense_top_k} · 稀疏 {budget.sparse_top_k} · 图谱 {budget.graph_top_k}</p>
+            <p>融合 {budget.fusion_top_k} · 精排输入 {budget.rerank_candidate_top_k}</p>
+            <p>精排输出 {budget.rerank_output_top_k} · 上下文 {budget.context_top_k}</p>
+            <p className="text-xs">这是基础预算。实际入选数量与动态扩展请查看对应节点。</p>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">尚未收到本次请求的预算。</p>
+        )}
       </Section>
       <Section title="开关快照">
         <ul className="space-y-1">
@@ -227,7 +238,8 @@ function FusionDetail({ payload }: { payload?: FusionStagePayload }) {
   );
 }
 
-function RerankDetail({ payload }: { payload?: RerankStagePayload }) {
+function RerankDetail({ trace }: { trace: StageData }) {
+  const payload = trace.rerank;
   if (!payload) return <Empty text="精排阶段还没有产出数据。" />;
   return (
     <>
@@ -235,10 +247,13 @@ function RerankDetail({ payload }: { payload?: RerankStagePayload }) {
         <p className="text-sm text-muted-foreground">
           {payload.applied
             ? `已对 ${payload.candidates} 条候选重排`
-            : "未执行精排，保持融合顺序"}
+            : "本轮没有可用的整题精排分数"}
+        </p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          按跳精排和图谱证据覆盖会改变最终顺序。在图谱召回节点还可查看落榜的段落。
         </p>
       </Section>
-      <ChunkList chunks={payload.chunks} emptyText="精排没有候选。" showSource />
+      <ChunkList chunks={payload.chunks} emptyText="精排没有候选。" showSource trace={trace} />
     </>
   );
 }
@@ -321,18 +336,55 @@ function GenerationDetail({
   );
 }
 
+/** 同一个切片可被多路同时召回，必须跨阶段按 ID 找名次，不能依赖首个来源标签。 */
+function RankTrail({ id, trace }: { id: string; trace: StageData }) {
+  const rank = (ids?: string[] | null) => {
+    if (ids == null) return "未记录";
+    const index = ids.indexOf(id);
+    return index < 0 ? "—" : index + 1;
+  };
+  const chunksRank = (chunks?: RetrievedChunk[]) =>
+    rank(chunks?.map((chunk) => chunk.chunk_id));
+  const positions = [
+    ["图路", chunksRank(trace.recall.graph?.chunks)],
+    ["融合", chunksRank(trace.fusion?.chunks)],
+    ["送评", rank(trace.rerank?.input_chunk_ids)],
+    ["整题", rank(trace.rerank?.semantic_chunk_ids)],
+    ["最终", chunksRank(trace.rerank?.chunks)],
+    ["上下文", chunksRank(trace.context?.chunks)],
+  ] as const;
+
+  return (
+    <dl className="mt-2 grid grid-cols-3 gap-y-1 rounded-lg bg-muted/50 py-1.5 text-center text-[11px] sm:grid-cols-6">
+      {positions.map(([stage, position]) => (
+        <div key={stage}>
+          <dt className="text-muted-foreground">{stage}</dt>
+          <dd className="font-medium tabular-nums">{position}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function ChunkList({
   chunks,
   emptyText,
   showSource = false,
+  trace,
 }: {
   chunks: RetrievedChunk[];
   emptyText: string;
   showSource?: boolean;
+  trace?: StageData;
 }) {
   if (chunks.length === 0) return <Empty text={emptyText} />;
   return (
     <Section title={`${chunks.length} 条 chunk`}>
+      {trace?.rerank && (
+        <p className="text-xs leading-5 text-muted-foreground">
+          数字表示阶段内的位置。「送评」是补全后的输入顺序，「整题」是模型原始名次，横线表示该阶段未入选。
+        </p>
+      )}
       <ul className="space-y-2">
         {chunks.map((chunk) => (
           <li
@@ -353,6 +405,7 @@ function ChunkList({
                 {chunk.heading_path}
               </p>
             )}
+            {trace?.rerank && <RankTrail id={chunk.chunk_id} trace={trace} />}
             <p className="mt-1.5 whitespace-pre-wrap text-xs leading-6">
               {chunk.text}
             </p>

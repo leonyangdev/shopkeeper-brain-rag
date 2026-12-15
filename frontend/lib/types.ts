@@ -70,7 +70,21 @@ export interface RetrievalTrace {
   graph_paths: string[];
 }
 
+/** 指纹不包含深度。回看名次时需要本次执行的各阶段候选上限。 */
+export interface RetrievalBudget {
+  dense_top_k: number;
+  sparse_top_k: number;
+  graph_top_k: number;
+  fusion_top_k: number;
+  rerank_candidate_top_k: number;
+  rerank_output_top_k: number;
+  context_top_k: number;
+}
+
+export type BudgetMode = "uniform" | "evaluation";
+
 export interface RetrieveData extends RetrievalTrace {
+  retrieval_budget?: RetrievalBudget;
   ablation: AblationSwitches;
   config_fingerprint: string;
   elapsed_ms: number;
@@ -298,6 +312,14 @@ export interface AblationSwitches {
   enable_graph_recall: boolean;
   enable_fusion: boolean;
   enable_rerank: boolean;
+  enable_product_scope: boolean;
+  enable_graph_coverage: boolean;
+  enable_contextual_reranking: boolean;
+  enable_hop_aware_reranking: boolean;
+  enable_evidence_completion: boolean;
+  enable_graph_score_fusion: boolean;
+  enable_dynamic_top_k: boolean;
+  enable_iterative_retrieval: boolean;
   enable_self_correction: boolean;
 }
 
@@ -310,6 +332,14 @@ export const ABLATION_LABELS: Record<keyof AblationSwitches, string> = {
   enable_graph_recall: "图谱召回",
   enable_fusion: "RRF 融合",
   enable_rerank: "BGE 精排",
+  enable_product_scope: "限定适用手册",
+  enable_graph_coverage: "图谱证据覆盖",
+  enable_contextual_reranking: "精排补充型号与章节",
+  enable_hop_aware_reranking: "按跳精排",
+  enable_evidence_completion: "证据链补全",
+  enable_graph_score_fusion: "图分融合",
+  enable_dynamic_top_k: "动态 Top K",
+  enable_iterative_retrieval: "迭代检索",
   enable_self_correction: "自修正",
 };
 
@@ -404,6 +434,14 @@ export const DEFAULT_ABLATION: AblationSwitches = {
   enable_graph_recall: true,
   enable_fusion: true,
   enable_rerank: true,
+  enable_product_scope: true,
+  enable_graph_coverage: true,
+  enable_contextual_reranking: true,
+  enable_hop_aware_reranking: true,
+  enable_evidence_completion: true,
+  enable_graph_score_fusion: false,
+  enable_dynamic_top_k: false,
+  enable_iterative_retrieval: false,
   enable_self_correction: false,
 };
 
@@ -463,6 +501,9 @@ export interface FusionStagePayload {
 export interface RerankStagePayload {
   applied: boolean;
   candidates: number;
+  /** 补全后的实际输入顺序和整题打分顺序。旧服务没有这两个字段。 */
+  input_chunk_ids?: string[];
+  semantic_chunk_ids?: string[] | null;
   chunks: RetrievedChunk[];
 }
 
@@ -519,6 +560,7 @@ export type TraceFrame =
   | {
       type: "start";
       trace_id: string;
+      retrieval_budget?: RetrievalBudget;
       ablation: AblationSwitches;
       agentic?: Partial<AgenticParams>;
       config_fingerprint: string;

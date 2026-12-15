@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { describeError, getHealth } from "@/lib/api";
-import { streamRetrieveTrace } from "@/lib/trace-stream";
+import { streamRetrieveTrace, type TraceRequest } from "@/lib/trace-stream";
 import {
   ABLATION_LABELS,
   AGENTIC_FIELDS,
@@ -31,6 +31,7 @@ import {
   type AblationSwitches,
   type AgenticParams,
   type AnswerPayload,
+  type RetrievalBudget,
   type TraceFrame,
 } from "@/lib/types";
 import { cn, formatDuration } from "@/lib/utils";
@@ -45,6 +46,11 @@ const STORAGE_KEY = "shopkeeper:debug-switches:v3";
 export default function DebugPage() {
   const [query, setQuery] = useState("华为擎云 W515X 如何安装内存？");
   const [topK, setTopK] = useState(20);
+  const [useEvaluationBudget, setUseEvaluationBudget] = useState(false);
+  // 下一次实验的参数可以在左边预先编辑。画布和快照始终对应真正送出的请求，
+  // 避免切换深度后把旧名次误认为新实验的结果。
+  const [submitted, setSubmitted] = useState<TraceRequest | null>(null);
+  const [budget, setBudget] = useState<RetrievalBudget>();
   const [switches, setSwitches] = useState<AblationSwitches>(DEFAULT_ABLATION);
   const [agentic, setAgentic] = useState<AgenticParams>(DEFAULT_AGENTIC);
   const [generate, setGenerate] = useState(true);
@@ -125,8 +131,11 @@ export default function DebugPage() {
     setAgentic((current) => ({ ...current, [key]: value }));
   };
 
+  const depthLabel = useEvaluationBudget ? `评测 top_k ${topK}` : `每路 ${topK}`;
+
   const handleFrame = (frame: TraceFrame) => {
     if (frame.type === "start") {
+      setBudget(frame.retrieval_budget);
       setSummary({ elapsedMs: 0, contextCount: 0, fingerprint: frame.config_fingerprint });
       return;
     }
@@ -138,7 +147,7 @@ export default function DebugPage() {
       if (isNewAttempt) {
         attemptRef.current = frame.attempt;
         setAttempt(frame.attempt);
-        setMetrics({ question: { metric: `top_k ${topK}` } });
+        setMetrics({ question: { metric: depthLabel } });
         setStageData({ recall: {} });
       }
       setStageData((current) =>
@@ -199,15 +208,21 @@ export default function DebugPage() {
     setStageData({ recall: {} });
     setAnswerText("");
     setAnswer(null);
+    const request: TraceRequest = {
+      query: query.trim(),
+      topK,
+      budgetMode: useEvaluationBudget ? "evaluation" : "uniform",
+      ablation: switches,
+      agentic,
+      generate,
+    };
+    setSubmitted(request);
+    setBudget(undefined);
     setSummary(null);
-    setMetrics({ question: { metric: `top_k ${topK}` } });
+    setMetrics({ question: { metric: depthLabel } });
     setRunning(true);
     try {
-      await streamRetrieveTrace(
-        { query: query.trim(), topK, ablation: switches, agentic, generate },
-        handleFrame,
-        controller.signal,
-      );
+      await streamRetrieveTrace(request, handleFrame, controller.signal);
     } catch (cause) {
       // 主动中断不是失败：保留已经点亮的节点，让使用者看清走到哪一步。
       if ((cause as Error).name !== "AbortError") {
@@ -222,12 +237,15 @@ export default function DebugPage() {
 
   const stop = () => abortRef.current?.abort();
 
+  const activeSwitches = submitted?.ablation ?? switches;
+  const activeGeneration = submitted?.generate ?? generate;
+  const activeQuestion = submitted?.query ?? query;
   const graph = useMemo(
     () =>
       buildFlowGraph({
-        switches,
-        generate,
-        question: query,
+        switches: activeSwitches,
+        generate: activeGeneration,
+        question: activeQuestion,
         running,
         failed,
         doneKeys,
@@ -235,13 +253,16 @@ export default function DebugPage() {
         activeKey,
         attempt,
       }),
-    [switches, generate, query, running, failed, doneKeys, metrics, activeKey, attempt],
+    [
+      activeSwitches, activeGeneration, activeQuestion, running, failed,
+      doneKeys, metrics, activeKey, attempt,
+    ],
   );
 
   // 顶部一句话说明「现在走到哪一步」，配合画布上点亮的路线快速定位进度。
   // 问题节点在点击时就已完成，不算作「链路跑过」的证据。
   const stageDone = doneKeys.some((key) => key !== "question");
-  const nextGroup = visibleGroups(switches, generate).find((group) =>
+  const nextGroup = visibleGroups(activeSwitches, activeGeneration).find((group) =>
     group.some((key) => !doneKeys.includes(key)),
   );
   const progressLabel = failed
@@ -257,7 +278,7 @@ export default function DebugPage() {
   // 自修正开启时把轮次放在顶部：成败往往取决于「第几轮才通过」，
   // 只看最终答案无法判断成本花在哪里。
   const roundLabel =
-    switches.enable_self_correction && stageDone ? `第 ${attempt} 轮` : "";
+    activeSwitches.enable_self_correction && stageDone ? `第 ${attempt} 轮` : "";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -265,7 +286,7 @@ export default function DebugPage() {
         <header className="mb-5">
           <h1 className="text-xl font-semibold tracking-tight">检索调试</h1>
           <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
-            输入问题后画布按真实进度逐个点亮节点，点击节点查看该阶段的 chunk 明细。
+            画布展示最近一次执行的结果。修改参数后重新执行，点击节点查看各阶段的原文与名次。
           </p>
         </header>
 
@@ -284,7 +305,7 @@ export default function DebugPage() {
               placeholder="输入要调试的问题"
             />
             <label className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
-              每路召回深度
+              {useEvaluationBudget ? "稠密召回深度" : "每路召回深度"}
               <Input
                 type="number"
                 min={1}
@@ -294,6 +315,19 @@ export default function DebugPage() {
                 className="w-24"
               />
             </label>
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="text-muted-foreground">使用检索评测预算</span>
+              <Switch
+                checked={useEvaluationBudget}
+                label="使用检索评测预算"
+                onCheckedChange={setUseEvaluationBudget}
+              />
+            </div>
+            {useEvaluationBudget && (
+              <p className="text-xs leading-5 text-muted-foreground">
+                与评测脚本一致，稀疏和图谱沿用服务配置。执行后点击「问题」查看各路上限。
+              </p>
+            )}
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="text-muted-foreground">生成答案（调用 LLM）</span>
               <Switch
@@ -344,8 +378,8 @@ export default function DebugPage() {
               ))}
             </div>
             <p className="pt-3 text-xs leading-5 text-muted-foreground">
-              关闭的模块不会出现在画布上，连线自动跳过。开启「查询改写」「HyDE」或
-              「自修正」会调用 LLM，产生少量费用。
+              开启「限定适用手册」后，命中型号时仅检索对应手册。点击图谱召回或精排节点可追踪各段名次。
+              开启「查询改写」「HyDE」或「自修正」可能产生 LLM 调用费用。
             </p>
           </CardContent>
         </Card>
@@ -425,15 +459,20 @@ export default function DebugPage() {
               {summary.contextCount > 0 && (
                 <Badge variant="outline">{summary.contextCount} 条上下文</Badge>
               )}
-              {switches.enable_self_correction && summary.attempts !== undefined && (
+              {activeSwitches.enable_self_correction && summary.attempts !== undefined && (
                 <Badge variant="outline">共 {summary.attempts} 轮</Badge>
               )}
-              {switches.enable_self_correction &&
+              {activeSwitches.enable_self_correction &&
                 summary.qualityScore !== undefined && (
                   <Badge variant="outline">
                     质量分 {summary.qualityScore.toFixed(2)}
                   </Badge>
                 )}
+              {budget && (
+                <span title="三路召回上限，实际命中可能更少">
+                  稠密 {budget.dense_top_k} · 稀疏 {budget.sparse_top_k} · 图谱 {budget.graph_top_k}
+                </span>
+              )}
               {summary.fingerprint && <span>指纹 {summary.fingerprint}</span>}
             </span>
           )}
@@ -455,10 +494,10 @@ export default function DebugPage() {
           {activeKey && (
             <StagePanel
               nodeKey={activeKey}
-              question={query}
-              topK={topK}
-              switches={switches}
-              agentic={agentic}
+              question={activeQuestion}
+              budget={budget}
+              switches={activeSwitches}
+              agentic={submitted?.agentic ?? agentic}
               stageData={stageData}
               answerText={answerText}
               answer={answer}

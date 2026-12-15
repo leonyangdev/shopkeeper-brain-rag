@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { describeError, getMetrics } from "@/lib/api";
+import { ABLATION_LABELS } from "@/lib/types";
 import type {
   GenerationStats,
   MetricStep,
@@ -29,27 +30,22 @@ const DIMENSION_LABELS: Record<string, string> = {
   table_figure: "表格图片",
 };
 
-const SWITCH_LABELS: Array<[keyof MetricStep["ablation"], string]> = [
-  ["enable_dense_recall", "稠密召回"],
-  ["enable_sparse_recall", "稀疏召回"],
-  ["enable_fusion", "RRF 融合"],
-  ["enable_rerank", "BGE 精排"],
-  ["enable_query_rewrite", "查询改写"],
-  ["enable_hypothetical_document", "HyDE"],
-  ["enable_graph_recall", "图谱召回"],
-  ["enable_hop_aware_reranking", "按跳精排"],
-  ["enable_evidence_completion", "证据链补全"],
-  ["enable_graph_score_fusion", "图分融合"],
-  ["enable_dynamic_top_k", "动态 Top K"],
-  ["enable_iterative_retrieval", "迭代检索"],
-  ["enable_self_correction", "自修正"],
-];
+// 看板和调试页共用开关字典，避免只在一处加入新开关。
+const SWITCH_LABELS = Object.entries(ABLATION_LABELS);
 
-// 分叉步骤对比的基准。E、F 都是从 D 长出来的，与「时间轴上的上一格」相减
-// 会把 E 的效果算成 F 的增益，所以单独指定基准。
+// 时间轴还包含平行实验。归档不完整时也只和预定基线比较，避免把相邻
+// 两行误当成一对消融实验。切换口径的 A、H 不计算增益。
 const FORK_BASE: Record<string, string> = {
+  v2_1: "v2_0",
+  B_sparse: "A_dense",
+  C_rrf: "B_sparse",
+  D_rerank: "C_rrf",
   E_query_rewrite: "D_rerank",
   F_hyde: "D_rerank",
+  G_graph: "D_rerank",
+  I_hop_evidence: "H_graph_provenance",
+  J_self_correction: "H_graph_provenance",
+  K_graph_ranking: "I_hop_evidence",
 };
 
 export default function MetricsPage() {
@@ -109,16 +105,10 @@ function MetricsReport({
   onRefresh: () => void;
 }) {
   const focus = data.steps.find((step) => step.key === data.focus_key) ?? data.steps.at(-1);
-  const baseline = data.steps[0];
-  const previous = data.steps.at(-1);
-  // 证据完整率从 H 步才开始记录，用第一个有数字的步骤作为对比基准，
-  // 否则会拿旧版本的「无此指标」去算出一个假的增长。
-  const evidenceBase =
-    data.steps.find((step) => step.complete_evidence_5 != null) ?? baseline;
-  const multiHopComplete =
-    focus?.by_dimension.multi_hop?.complete_evidence_5 ?? null;
-
   if (!focus) return null;
+  const baseline = data.steps.find((step) => step.key === FORK_BASE[focus.key]);
+  const comparison = baseline ? `相对 ${shortLabel(baseline.label)}` : "无对照报告";
+  const multiHopComplete = focus.by_dimension.multi_hop?.complete_evidence_5;
 
   return (
     <div className="scrollbar-thin h-full overflow-y-auto">
@@ -131,9 +121,9 @@ function MetricsReport({
             </div>
             <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">指标报告</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              v2.0 至今的检索与生成指标 · {data.questions} 题计分 · 时间轴{" "}
-              {data.steps.length} 步
+              {focus.label} · {data.questions} 题计分 · 时间轴 {data.steps.length} 步
             </p>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">{focus.notes}</p>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-muted-foreground">
@@ -151,65 +141,66 @@ function MetricsReport({
             label="Recall@5"
             value={focus.recall["5"]}
             suffix="%"
-            delta={focus.recall["5"] - baseline.recall["5"]}
-            deltaSuffix="pt"
-            hint={`相对 ${baseline.label}`}
+            delta={baseline && focus.recall["5"] - baseline.recall["5"]}
+            deltaSuffix=" pp"
+            hint={comparison}
           />
           <KpiCard
             label="MRR@10"
             value={focus.mrr_at_10}
             digits={4}
-            delta={focus.mrr_at_10 - baseline.mrr_at_10}
-            hint={`相对 ${baseline.label}`}
+            delta={baseline && focus.mrr_at_10 - baseline.mrr_at_10}
+            hint={comparison}
           />
           <KpiCard
             label="HitRate@5"
             value={focus.hit_rate_5}
             suffix="%"
-            delta={focus.hit_rate_5 - baseline.hit_rate_5}
-            deltaSuffix="pt"
-            hint={`相对 ${baseline.label}`}
+            delta={baseline && focus.hit_rate_5 - baseline.hit_rate_5}
+            deltaSuffix=" pp"
+            hint={comparison}
           />
           <KpiCard
             label="证据完整率@5"
-            value={focus.complete_evidence_5 ?? 0}
+            value={focus.complete_evidence_5}
             suffix="%"
-            delta={(focus.complete_evidence_5 ?? 0) - (evidenceBase.complete_evidence_5 ?? 0)}
-            deltaSuffix="pt"
-            hint={
-              multiHopComplete == null
-                ? `相对 ${evidenceBase.label}`
-                : `整体；多跳 ${multiHopComplete}%`
+            delta={
+              focus.complete_evidence_5 != null && baseline?.complete_evidence_5 != null
+                ? focus.complete_evidence_5 - baseline.complete_evidence_5
+                : undefined
             }
+            deltaSuffix=" pp"
+            hint={multiHopComplete == null ? comparison : `${comparison} · 多跳 ${multiHopComplete}%`}
           />
           <KpiCard
             label="P95 检索延迟"
             value={focus.latency.p95}
             suffix="ms"
-            delta={focus.latency.p95 - baseline.latency.p95}
+            digits={0}
+            delta={baseline && focus.latency.p95 - baseline.latency.p95}
             deltaSuffix="ms"
             invertDelta
-            hint="精排带来的代价"
+            hint={comparison}
           />
         </section>
 
         <ChartCard
           title="检索指标趋势"
-          description="每一步只比上一步多一项技术；A 是换了嵌入口径的重基线，虚线处不可直接比较。"
+          description="时间轴按归档顺序排列。A 和 H 切换了评测口径，分支实验及组合方案应按各自基线比较。"
         >
           <TrendChart steps={data.steps} />
         </ChartCard>
 
         <div className="grid gap-4 lg:grid-cols-2">
           <ChartCard
-            title="逐步增益"
-            description="相对上一步的 Recall@5 变化；E、F 均以 D 为基准（它们是分叉，不是串行）。"
+            title="Recall@5 变化（百分点）"
+            description="横轴标明基线和对比组。I 和 K 都涉及多项改动，增减只代表组合效果。"
           >
             <DeltaChart steps={data.steps} />
           </ChartCard>
           <ChartCard
             title="分维度对比"
-            description="当前默认配置与两个历史版本的 Recall@5，按题目维度拆开看是否有退化。"
+            description="按题型比较聚焦方案与对照组的 Recall@5。"
           >
             <DimensionRadar steps={data.steps} focusKey={data.focus_key} />
           </ChartCard>
@@ -225,13 +216,13 @@ function MetricsReport({
         <div className="grid gap-4 lg:grid-cols-2">
           <ChartCard
             title="检索延迟（对数刻度）"
-            description="多路召回与精排都会变慢；F 的 HyDE 要额外过一次 LLM，跨度到 12s，因此用对数轴。横轴只标版本号与字母，完整名称见配置快照表。"
+            description="用对数轴展示各组平均值和 P95 延迟。横轴缩写对应下方配置快照。"
           >
             <LatencyChart steps={data.steps} />
           </ChartCard>
           <ChartCard
             title="生成行为"
-            description="dev 集 20 题的回答/拒答分布。v2.1 尚未人工判定，因此不展示正确率。"
+            description="各版 dev 集生成报告的回答与拒答分布。仅展示已人工判定版本的正确率。"
           >
             <GenerationPanel generation={data.generation} />
           </ChartCard>
@@ -244,12 +235,6 @@ function MetricsReport({
         <CoveragePanel steps={data.steps} />
 
         <RoadmapPanel data={data} />
-
-        {previous && previous.key !== focus.key && (
-          <p className="pb-2 text-[11px] text-muted-foreground">
-            最近一次归档的步骤是 {previous.label}；生产默认配置为 {focus.label}。
-          </p>
-        )}
       </div>
     </div>
   );
@@ -259,22 +244,22 @@ function KpiCard({
   label,
   value,
   suffix = "",
-  digits = 1,
+  digits = 2,
   delta,
   deltaSuffix = "",
   invertDelta = false,
   hint,
 }: {
   label: string;
-  value: number;
+  value?: number | null;
   suffix?: string;
   digits?: number;
-  delta: number;
+  delta?: number;
   deltaSuffix?: string;
   invertDelta?: boolean;
   hint: string;
 }) {
-  const rounded = Number(delta.toFixed(digits + 1));
+  const rounded = Number((delta ?? 0).toFixed(digits));
   // 延迟是「越低越好」，正增量要显示成负面颜色。
   const good = invertDelta ? rounded < 0 : rounded > 0;
   return (
@@ -282,8 +267,10 @@ function KpiCard({
       <CardContent className="p-4">
         <p className="text-xs text-muted-foreground">{label}</p>
         <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight">
-          {value.toFixed(digits)}
-          <span className="ml-0.5 text-sm font-normal text-muted-foreground">{suffix}</span>
+          {value == null ? "—" : value.toFixed(digits)}
+          {value != null && (
+            <span className="ml-0.5 text-sm font-normal text-muted-foreground">{suffix}</span>
+          )}
         </p>
         <p
           className={cn(
@@ -295,9 +282,8 @@ function KpiCard({
                 : "text-rose-600",
           )}
         >
-          {rounded > 0 ? "+" : ""}
-          {rounded.toFixed(digits)}
-          {deltaSuffix} · {hint}
+          {delta != null && `${rounded > 0 ? "+" : ""}${rounded.toFixed(digits)}${deltaSuffix} · `}
+          {value == null ? "报告未记录" : hint}
         </p>
       </CardContent>
     </Card>
@@ -326,7 +312,7 @@ function ChartCard({
 
 function TrendChart({ steps }: { steps: MetricStep[] }) {
   const option = useMemo<EChartsOption>(() => {
-    const rebaseline = steps.find((step) => step.rebaseline);
+    const rebaselines = steps.filter((step) => step.rebaseline).map((step) => step.label);
     return {
       grid: { left: 4, right: 12, top: 34, bottom: 4, containLabel: true },
       tooltip: {
@@ -338,7 +324,7 @@ function TrendChart({ steps }: { steps: MetricStep[] }) {
       xAxis: {
         type: "category",
         data: steps.map((step) => step.label),
-        axisLabel: { fontSize: 10, interval: 0, width: 78, overflow: "break" },
+        axisLabel: { fontSize: 10, interval: 0, formatter: shortLabel },
         axisTick: { alignWithLabel: true },
       },
       yAxis: {
@@ -348,7 +334,7 @@ function TrendChart({ steps }: { steps: MetricStep[] }) {
         splitLine: { lineStyle: { color: "#f1f1f1" } },
       },
       series: [
-        lineSeries("Recall@5", steps.map((step) => step.recall["5"]), "#111827", true, rebaseline?.label),
+        lineSeries("Recall@5", steps.map((step) => step.recall["5"]), "#111827", rebaselines),
         lineSeries("Recall@3", steps.map((step) => step.recall["3"]), "#2563eb"),
         lineSeries("Recall@1", steps.map((step) => step.recall["1"]), "#93c5fd"),
         lineSeries("MRR@10 ×100", steps.map((step) => step.mrr_at_10 * 100), "#f59e0b"),
@@ -364,8 +350,7 @@ function lineSeries(
   name: string,
   data: number[],
   color: string,
-  withMark = false,
-  rebaselineLabel?: string,
+  rebaselineLabels: string[] = [],
 ) {
   return {
     name,
@@ -377,11 +362,11 @@ function lineSeries(
     lineStyle: { width: 2, color },
     itemStyle: { color },
     markLine:
-      withMark && rebaselineLabel
+      rebaselineLabels.length > 0
         ? {
             silent: true,
             symbol: "none",
-            data: [{ xAxis: rebaselineLabel }],
+            data: rebaselineLabels.map((xAxis) => ({ xAxis })),
             lineStyle: { color: "#9ca3af", type: "dashed" as const },
             label: {
               formatter: "口径切换",
@@ -406,12 +391,11 @@ function DeltaChart({ steps }: { steps: MetricStep[] }) {
     const byKey = new Map(steps.map((step) => [step.key, step]));
     const labels: string[] = [];
     const deltas: Array<{ value: number; itemStyle: { color: string } }> = [];
-    steps.forEach((step, index) => {
-      const baseKey = FORK_BASE[step.key] ?? steps[index - 1]?.key;
-      const base = baseKey ? byKey.get(baseKey) : undefined;
+    steps.forEach((step) => {
+      const base = byKey.get(FORK_BASE[step.key]);
       if (!base) return;
       const delta = Number((step.recall["5"] - base.recall["5"]).toFixed(2));
-      labels.push(shortLabel(step.label));
+      labels.push(`${shortLabel(base.label)}→${shortLabel(step.label)}`);
       deltas.push({
         value: delta,
         itemStyle: { color: delta >= 0 ? "#10b981" : "#f43f5e" },
@@ -423,12 +407,12 @@ function DeltaChart({ steps }: { steps: MetricStep[] }) {
         trigger: "axis",
         axisPointer: { type: "shadow" },
         valueFormatter: (value: number | string) =>
-          `${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(2)} pt`,
+          `${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(2)} pp`,
       },
       xAxis: {
         type: "category",
         data: labels,
-        axisLabel: { fontSize: 11 },
+        axisLabel: { fontSize: 10, rotate: 40, interval: 0 },
       },
       yAxis: {
         type: "value",
@@ -470,7 +454,7 @@ function DimensionRadar({
     const dimensions = Object.keys(focus.by_dimension).filter(
       (dimension) => (focus.by_dimension[dimension].evaluated ?? 0) > 0,
     );
-    const candidates = [focusKey, "v2_1", "v2_0"]
+    const candidates = [focusKey, FORK_BASE[focusKey]]
       .map((key) => steps.find((step) => step.key === key))
       .filter((step): step is MetricStep => Boolean(step));
     return {
@@ -532,7 +516,7 @@ function DimensionHeatmap({ steps }: { steps: MetricStep[] }) {
       xAxis: {
         type: "category",
         data: steps.map((step) => step.label),
-        axisLabel: { fontSize: 10, interval: 0, width: 70, overflow: "break" },
+        axisLabel: { fontSize: 10, interval: 0, formatter: shortLabel },
         splitArea: { show: true },
       },
       yAxis: {
@@ -561,7 +545,7 @@ function DimensionHeatmap({ steps }: { steps: MetricStep[] }) {
             fontSize: 10,
             formatter: (params: { value?: unknown }) => {
               const value = Number((params.value as [number, number, number])[2]);
-              return value ? value.toFixed(0) : "—";
+              return value.toFixed(0);
             },
           },
           itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
@@ -635,7 +619,7 @@ function GenerationPanel({ generation }: { generation: GenerationStats[] }) {
       grid: { left: 4, right: 16, top: 26, bottom: 4, containLabel: true },
       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
       legend: { top: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11 } },
-      xAxis: { type: "value", max: 20, axisLabel: { fontSize: 10 } },
+      xAxis: { type: "value", minInterval: 1, axisLabel: { fontSize: 10 } },
       yAxis: {
         type: "category",
         data: generation.map((item) => item.label),
@@ -947,7 +931,7 @@ function CoveragePanel({ steps }: { steps: MetricStep[] }) {
       <CardContent className="p-4 sm:p-5">
         <h2 className="text-sm font-medium">覆盖缺口</h2>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          有证据但索引没覆盖的题目不计分；不理解这一点会把「分母变了」误读成「指标变了」。
+          无黄金切片的题目不计入检索指标，包括应拒答题。仅标注缺口另列题号。
         </p>
         {rows.length === 0 ? (
           <p className="mt-3 text-xs text-muted-foreground">当前所有步骤都没有缺口。</p>
