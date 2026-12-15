@@ -21,7 +21,7 @@
 | `routers/health.py` | 健康检查（不加载模型） |
 | `routers/documents.py` | 上传、分页列表、详情、删除 |
 | `routers/chat.py` | SSE 流式问答 |
-| `routers/retrieve.py` | 检索调试（零生成成本） |
+| `routers/retrieve.py` | 调试题库、检索明细和按阶段返回的事件流 |
 | `stream/protocol.py` | AI SDK 帧编码 |
 | `stream/adapter.py` | 事件流 → 帧序列、阻塞调用线程泵 |
 
@@ -31,7 +31,7 @@
 |---|---|---|
 | `/` | 对话 | 流式答案、检索过程、结构化引用、停止生成 |
 | `/documents` | 文档管理 | 上传 PDF、轮询索引进度、搜索、删除、重复提示 |
-| `/debug` | 检索调试 | 13 个消融开关、分路召回、最终上下文、耗时与指纹 |
+| `/debug` | 检索调试 | 80 题分类选择、16 个消融开关、分路召回、最终上下文、耗时与指纹 |
 | `/metrics` | 指标报告 | 80 题消融趋势、分维度 Recall、证据完整率与延迟 |
 
 ## 2. 接口一览
@@ -44,7 +44,9 @@
 | `GET` | `/api/v1/documents/{doc_id}` | 文档详情（前端轮询索引状态） |
 | `DELETE` | `/api/v1/documents/{doc_id}` | 物理删除文档及全部切片 |
 | `POST` | `/api/v1/chat` | SSE 流式问答 |
+| `GET` | `/api/v1/retrieve/questions` | 题号、题面、题型和开发集或测试集标记 |
 | `POST` | `/api/v1/retrieve` | 检索调试，支持请求级消融覆盖 |
+| `POST` | `/api/v1/retrieve/stream` | 调试页按阶段展示召回、精排、上下文与可选的生成结果 |
 | `GET` | `/api/v1/metrics` | 聚合 `data/eval/reports/` 下的消融报告，供 `/metrics` 页面使用 |
 
 Swagger：`http://localhost:8000/docs`，ReDoc：`http://localhost:8000/redoc`。
@@ -155,7 +157,15 @@ queued → indexing → active
 
 ## 5. 检索调试页
 
-调试页直接调用 `POST /api/v1/retrieve`，返回：
+打开 [`/debug`](http://localhost:3000/debug) 后，既可以直接输入问题，也可以点「从题库选择」。默认题库共 80 题，选中前可看到每题的题号、题型、所属题集和完整题面。题型按钮会显示当前题集和搜索条件下的命中数。
+
+| 题型 | 单跳事实 | 多跳推理 | 型号 / 故障码 | 表格与图片 | 超出范围 |
+|---|---:|---:|---:|---:|---:|
+| 题数 | 32 | 16 | 12 | 8 | 12 |
+
+选题后点击「执行检索」，页面通过 `POST /api/v1/retrieve/stream` 逐步点亮节点。主线始终从左向右，只有并行召回共享一列。图谱召回参与候选竞争，后面的图谱增强为已选上下文补充关系链。点开节点可以检查中间结果，具体示例见[调试页怎样追踪图谱候选](/source/api-stream#_4-5-调试页怎样追踪图谱候选)。
+
+脚本只需要一次性读取结果时，可使用 `POST /api/v1/retrieve`。返回内容包括
 
 - `recall`：每一路召回的原始结果（含 rank 与 score）；
 - `ranked_chunk_ids`：融合/精排后的完整候选顺序；
@@ -163,7 +173,9 @@ queued → indexing → active
 - `ablation` 与 `config_fingerprint`：本次运行的开关快照；
 - `elapsed_ms`：检索耗时。
 
-页面默认从 `/health` 读取服务端开关，不硬编码默认值。开启查询改写或 HyDE 会产生 LLM 费用，页面已显式提示；图谱召回与自修正分别锁定在阶段 5、6。
+页面从 `/health` 读取服务端开关，再应用当前浏览器保存的偏好。右上角「消融开关」可调整检索策略与自修正参数。关闭「生成答案」只跳过最终生成，查询改写、HyDE 和自修正仍可能调用 LLM。
+
+前端开发时，在 `frontend/` 下用 Node.js 22.6 及以上版本运行 `npm test`。测试覆盖 128 种布局组合、桌面与窄屏视口和重试进度，不依赖后端或模型。
 
 ### 5.1 指标报告页
 
