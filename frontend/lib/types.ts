@@ -83,6 +83,14 @@ export interface RetrievalBudget {
 
 export type BudgetMode = "uniform" | "evaluation";
 
+/** 题库只用来填写问题。题型和划分不属于检索请求，不能成为模型提示。 */
+export interface RetrievalQuestion {
+  id: string;
+  question: string;
+  dimension: string;
+  split: string;
+}
+
 export interface RetrieveData extends RetrievalTrace {
   retrieval_budget?: RetrievalBudget;
   ablation: AblationSwitches;

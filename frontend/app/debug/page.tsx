@@ -1,31 +1,29 @@
 "use client";
 
-import { AlertCircle, Play, Search, SlidersHorizontal, Square } from "lucide-react";
+import { AlertCircle, Play, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { DebugSettings } from "@/components/debug/debug-settings";
+import { FlowCanvas } from "@/components/debug/flow-canvas";
 import {
-  FlowCanvas,
   NODE_META,
   buildFlowGraph,
-  visibleGroups,
   type NodeKey,
   type NodeMetric,
-} from "@/components/debug/flow-canvas";
+} from "@/components/debug/flow-graph";
+import { QuestionPicker } from "@/components/debug/question-picker";
 import {
   StagePanel,
   type StageData,
 } from "@/components/debug/stage-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { describeError, getHealth } from "@/lib/api";
 import { streamRetrieveTrace, type TraceRequest } from "@/lib/trace-stream";
 import {
-  ABLATION_LABELS,
-  AGENTIC_FIELDS,
   DEFAULT_ABLATION,
   DEFAULT_AGENTIC,
   type AblationSwitches,
@@ -47,7 +45,7 @@ export default function DebugPage() {
   const [query, setQuery] = useState("华为擎云 W515X 如何安装内存？");
   const [topK, setTopK] = useState(20);
   const [useEvaluationBudget, setUseEvaluationBudget] = useState(false);
-  // 下一次实验的参数可以在左边预先编辑。画布和快照始终对应真正送出的请求，
+  // 下一次实验的参数可以预先编辑。画布和快照始终对应真正送出的请求，
   // 避免切换深度后把旧名次误认为新实验的结果。
   const [submitted, setSubmitted] = useState<TraceRequest | null>(null);
   const [budget, setBudget] = useState<RetrievalBudget>();
@@ -195,19 +193,39 @@ export default function DebugPage() {
     setError(frame.message);
   };
 
-  const run = async () => {
-    if (!query.trim() || running) return;
-    const controller = new AbortController();
-    abortRef.current = controller;
+  // 题面变化时清空旧轨迹，否则切到另一题后仍能点开上一题的候选和答案。
+  // 仅修改实验参数则保留上次结果，方便对照节点明细后再决定是否重新执行。
+  const resetTrace = () => {
     setError("");
     setFailed(false);
-    // 问题在点击那一刻就已确定，直接标记完成，让路线从第一个节点就点亮。
-    setDoneKeys(["question"]);
     attemptRef.current = 1;
     setAttempt(1);
     setStageData({ recall: {} });
     setAnswerText("");
     setAnswer(null);
+    setBudget(undefined);
+    setSummary(null);
+  };
+
+  const changeQuestion = (text: string) => {
+    if (text === query || running) return;
+    setQuery(text);
+    setActiveKey(null);
+    if (submitted) {
+      resetTrace();
+      setSubmitted(null);
+      setMetrics({});
+      setDoneKeys([]);
+    }
+  };
+
+  const run = async () => {
+    if (!query.trim() || running) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    resetTrace();
+    // 问题在点击那一刻就已确定，直接标记完成，让路线从第一个节点就点亮。
+    setDoneKeys(["question"]);
     const request: TraceRequest = {
       query: query.trim(),
       topK,
@@ -217,8 +235,6 @@ export default function DebugPage() {
       generate,
     };
     setSubmitted(request);
-    setBudget(undefined);
-    setSummary(null);
     setMetrics({ question: { metric: depthLabel } });
     setRunning(true);
     try {
@@ -262,14 +278,11 @@ export default function DebugPage() {
   // 顶部一句话说明「现在走到哪一步」，配合画布上点亮的路线快速定位进度。
   // 问题节点在点击时就已完成，不算作「链路跑过」的证据。
   const stageDone = doneKeys.some((key) => key !== "question");
-  const nextGroup = visibleGroups(activeSwitches, activeGeneration).find((group) =>
-    group.some((key) => !doneKeys.includes(key)),
-  );
   const progressLabel = failed
     ? "执行失败"
     : running
       ? `正在执行：${
-          (nextGroup ?? []).map((key) => NODE_META[key].title).join(" / ") ||
+          (graph.nextGroup ?? []).map((key) => NODE_META[key].title).join(" / ") ||
           "收尾"
         }`
       : stageDone
@@ -281,30 +294,33 @@ export default function DebugPage() {
     activeSwitches.enable_self_correction && stageDone ? `第 ${attempt} 轮` : "";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <aside className="scrollbar-thin w-full shrink-0 overflow-y-auto border-b border-border px-4 py-6 lg:w-[340px] lg:border-r lg:border-b-0">
-        <header className="mb-5">
+    <div className="scrollbar-thin flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+      <section className="shrink-0 border-b px-4 py-4 sm:px-6">
+        <header className="mb-3 flex items-center justify-between gap-3">
           <h1 className="text-xl font-semibold tracking-tight">检索调试</h1>
-          <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
-            画布展示最近一次执行的结果。修改参数后重新执行，点击节点查看各阶段的原文与名次。
-          </p>
+          <DebugSettings
+            switches={switches}
+            agentic={agentic}
+            onToggle={toggle}
+            onChange={updateAgentic}
+          />
         </header>
-
-        <Card className="mb-4">
-          <CardHeader className="p-5">
-            <CardTitle className="flex items-center gap-2 text-sm font-medium">
-              <Search className="size-4" />
-              问题
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 p-5 pt-0">
-            <Textarea
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              rows={3}
-              placeholder="输入要调试的问题"
-            />
-            <label className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+        <div className="rounded-2xl border bg-card p-3 shadow-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <label htmlFor="debug-question" className="text-sm font-medium">问题</label>
+            <QuestionPicker value={query} disabled={running} onSelect={changeQuestion} />
+          </div>
+          <Textarea
+            id="debug-question"
+            value={query}
+            onChange={(event) => changeQuestion(event.target.value)}
+            readOnly={running}
+            rows={2}
+            className="mt-2 max-h-36 min-h-14 field-sizing-content rounded-lg border-0 bg-muted/50 text-[15px] leading-6"
+            placeholder="输入要调试的问题，或从题库选择"
+          />
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-muted-foreground">
+            <label className="flex items-center gap-2">
               {useEvaluationBudget ? "稠密召回深度" : "每路召回深度"}
               <Input
                 type="number"
@@ -312,128 +328,46 @@ export default function DebugPage() {
                 max={100}
                 value={topK}
                 onChange={(event) => setTopK(Number(event.target.value) || 20)}
-                className="w-24"
+                className="h-8 w-[4.5rem] rounded-lg text-foreground"
               />
             </label>
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <span className="text-muted-foreground">使用检索评测预算</span>
+            <div className="flex items-center gap-2">
               <Switch
                 checked={useEvaluationBudget}
                 label="使用检索评测预算"
                 onCheckedChange={setUseEvaluationBudget}
               />
+              使用检索评测预算
             </div>
-            {useEvaluationBudget && (
-              <p className="text-xs leading-5 text-muted-foreground">
-                与评测脚本一致，稀疏和图谱沿用服务配置。执行后点击「问题」查看各路上限。
-              </p>
-            )}
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <span className="text-muted-foreground">生成答案（调用 LLM）</span>
-              <Switch
-                checked={generate}
-                label="生成答案"
-                onCheckedChange={setGenerate}
-              />
+            <div className="flex items-center gap-2">
+              <Switch checked={generate} label="生成答案" onCheckedChange={setGenerate} />
+              生成答案（LLM）
             </div>
             {running ? (
-              <Button variant="outline" className="w-full" onClick={stop}>
+              <Button variant="outline" className="ml-auto" onClick={stop}>
                 <Square className="size-3.5 fill-current" />
                 中断
               </Button>
             ) : (
-              <Button
-                className="w-full"
-                onClick={() => void run()}
-                disabled={!query.trim()}
-              >
+              <Button className="ml-auto" onClick={() => void run()} disabled={!query.trim()}>
                 <Play className="size-3.5 fill-current" />
                 执行检索
               </Button>
             )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="p-5">
-            <CardTitle className="flex items-center gap-2 text-sm font-medium">
-              <SlidersHorizontal className="size-4" />
-              消融开关
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-5 pt-0">
-            <div className="divide-y divide-border">
-              {(Object.keys(ABLATION_LABELS) as Array<keyof AblationSwitches>).map((key) => (
-                <div
-                  key={key}
-                  className="flex items-center justify-between gap-3 py-2.5 text-sm"
-                >
-                  <span>{ABLATION_LABELS[key]}</span>
-                  <Switch
-                    checked={switches[key]}
-                    label={ABLATION_LABELS[key]}
-                    onCheckedChange={() => toggle(key)}
-                  />
-                </div>
-              ))}
-            </div>
-            <p className="pt-3 text-xs leading-5 text-muted-foreground">
-              开启「限定适用手册」后，命中型号时仅检索对应手册。点击图谱召回或精排节点可追踪各段名次。
-              开启「查询改写」「HyDE」或「自修正」可能产生 LLM 调用费用。
+          </div>
+          {useEvaluationBudget && (
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              与评测脚本一致，稀疏和图谱沿用服务配置。执行后点击「问题」查看各路上限。
             </p>
-          </CardContent>
-        </Card>
+          )}
+        </div>
+      </section>
 
-        <Card className="mt-4">
-          <CardHeader className="p-5">
-            <CardTitle className="flex items-center gap-2 text-sm font-medium">
-              <SlidersHorizontal className="size-4" />
-              自修正参数
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-5 pt-0">
-            <div className="space-y-3">
-              {AGENTIC_FIELDS.map((field) => (
-                <label
-                  key={field.key}
-                  className="flex items-center justify-between gap-3 text-sm"
-                  title={field.hint}
-                >
-                  <span
-                    className={cn(
-                      "text-muted-foreground",
-                      !switches.enable_self_correction && "opacity-45",
-                    )}
-                  >
-                    {field.label}
-                  </span>
-                  <Input
-                    type="number"
-                    min={field.min}
-                    max={field.max}
-                    step={field.step}
-                    value={agentic[field.key]}
-                    disabled={!switches.enable_self_correction}
-                    onChange={(event) =>
-                      updateAgentic(field.key, Number(event.target.value))
-                    }
-                    className="w-24"
-                  />
-                </label>
-              ))}
-            </div>
-            <p className="pt-3 text-xs leading-5 text-muted-foreground">
-              只有开启「自修正」时生效。参数会随请求下发并计入配置指纹，
-              两次实验只要参数不同，报告指纹就不同。
-            </p>
-          </CardContent>
-        </Card>
-      </aside>
-
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
-          <span>画布 · 点击节点查看明细</span>
-          <span className="flex items-center gap-1.5">
+      <div className="relative flex min-h-[410px] min-w-0 flex-1 flex-col">
+        {/* 为完成时的耗时徽标预留高度，避免最后一帧挤压画布并重置用户的缩放。 */}
+        <div className="scrollbar-thin flex h-11 shrink-0 items-center gap-3 overflow-x-auto border-b border-border px-4 text-xs whitespace-nowrap text-muted-foreground sm:px-6">
+          <span className="font-medium text-foreground">检索流程</span>
+          <span className="flex items-center gap-1.5" role="status">
             <span
               className={cn(
                 "size-1.5 rounded-full",
@@ -449,8 +383,9 @@ export default function DebugPage() {
             {progressLabel}
           </span>
           {roundLabel && <Badge variant="secondary">{roundLabel}</Badge>}
+          {!summary && <span className="ml-auto">拖动画布平移 · 点击节点查看明细</span>}
           {summary && (
-            <span className="ml-auto flex flex-wrap items-center gap-2">
+            <span className="ml-auto flex items-center gap-2">
               {summary.elapsedMs > 0 && (
                 <Badge variant="outline">
                   检索耗时 {formatDuration(summary.elapsedMs)}
@@ -485,13 +420,9 @@ export default function DebugPage() {
           </div>
         )}
 
-        <div className="relative min-h-[420px] flex-1">
-          <FlowCanvas
-            nodes={graph.nodes}
-            edges={graph.edges}
-            onSelect={(key) => setActiveKey(key)}
-          />
-          {activeKey && (
+        <div className="relative min-h-[360px] flex-1">
+          <FlowCanvas graph={graph} onSelect={setActiveKey} />
+          {activeKey && graph.nodes.some((node) => node.id === activeKey) && (
             <StagePanel
               nodeKey={activeKey}
               question={activeQuestion}

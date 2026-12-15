@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 
-import { NODE_META, type NodeKey } from "@/components/debug/flow-canvas";
+import { NODE_META, type NodeKey } from "@/components/debug/flow-graph";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type {

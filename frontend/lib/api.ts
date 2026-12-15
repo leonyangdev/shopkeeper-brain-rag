@@ -22,6 +22,7 @@ import type {
   HealthData,
   MetricsData,
   ReplaceMessagesData,
+  RetrievalQuestion,
   RetrieveData,
   UploadData,
 } from "@/lib/types";
@@ -180,6 +181,13 @@ export async function deleteDocument(
  */
 export function getDocumentFileUrl(docId: string): string {
   return `${API_BASE}/api/v1/documents/${encodeURIComponent(docId)}/file`;
+}
+
+/** 只请求题面和筛选字段，离开调试页时可以取消，不触发检索或生成。 */
+export async function getRetrievalQuestions(
+  signal?: AbortSignal,
+): Promise<RetrievalQuestion[]> {
+  return request<RetrievalQuestion[]>("/api/v1/retrieve/questions", { signal });
 }
 
 export async function retrieve(
